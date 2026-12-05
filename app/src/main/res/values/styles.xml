@@ -1,0 +1,11 @@
+<resources>
+    <style name="Base.Theme.KBoard" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowBackground">#102824</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:statusBarColor">#102824</item>
+        <item name="android:navigationBarColor">#102824</item>
+        <item name="android:colorAccent">#E7BD75</item>
+    </style>
+    <style name="Theme.KBoard" parent="Base.Theme.KBoard" />
+</resources>

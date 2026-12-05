@@ -1,0 +1,13 @@
+[Unit]
+Description=KBoard database backup
+
+[Service]
+Type=oneshot
+User=kboard
+Group=kboard
+ExecStart=/opt/kboard/backup.sh
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+ReadWritePaths=/opt/kboard/data

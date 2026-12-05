@@ -1,0 +1,37 @@
+[Unit]
+Description=凑一桌 (Fill the Table) online server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=kboard
+Group=kboard
+WorkingDirectory=/opt/kboard
+ExecStart=/usr/bin/java -Xmx256m -XX:+UseSerialGC -Dkboard.log.dir=/opt/kboard/logs -jar /opt/kboard/kboard-server.jar --config /opt/kboard/conf/server.conf
+Restart=on-failure
+RestartSec=5
+# Exit code 143 is a normal JVM exit on SIGTERM.
+SuccessExitStatus=143
+LimitNOFILE=4096
+
+# Hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ReadWritePaths=/opt/kboard/data /opt/kboard/logs
+# Only so a port below 1024 (e.g. 443 for port or admin.port) can be bound; nothing else.
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+
+[Install]
+WantedBy=multi-user.target

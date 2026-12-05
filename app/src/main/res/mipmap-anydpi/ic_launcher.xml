@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+<path android:fillColor="#102824" android:pathData="M24,2h60q22,0 22,22v60q0,22 -22,22H24Q2,106 2,84V24Q2,2 24,2z" />
+<group android:pivotX="54" android:pivotY="54" android:scaleX="1.12" android:scaleY="1.12" android:translateX="1">
+<group android:pivotX="58" android:pivotY="50" android:rotation="-12">
+<path android:fillColor="#FBF8F1" android:strokeColor="#1F000000" android:strokeWidth="0.8" android:pathData="M49,24h24a5,5 0,0 1,5,5v38a5,5 0,0 1,-5,5h-24a5,5 0,0 1,-5,-5v-38a5,5 0,0 1,5,-5z" />
+<path android:fillColor="#B3342B" android:pathData="M52.78 30.78 53.9 34.25H51.69ZM53.62 37H56.86V36.67L56.08 36.59L53.69 29.55H52.81L50.48 36.56L49.63 36.67V37H51.9V36.67L50.96 36.56L51.58 34.59H54L54.64 36.56L53.62 36.67Z" />
+<path android:fillColor="#B3342B" android:pathData="M66,50c-6,-5 -8,-8 -8,-11a4,4 0,0 1,8,-1a4,4 0,0 1,8,1c0,3 -2,6 -8,11z" />
+</group>
+<path android:fillColor="#F3E3C0" android:strokeColor="#C9A96A" android:strokeWidth="1" android:pathData="M26,64a18,18 0,1 0,36,0a18,18 0,1 0,-36,0z" />
+<path android:strokeColor="#B3342B" android:strokeWidth="1.6" android:pathData="M30,64a14,14 0,1 0,28,0a14,14 0,1 0,-28,0z" />
+<path android:fillColor="#B3342B" android:pathData="M46.27 55.93V59.64H45.08L42.96 58.83V69.56H43.28C44.25 69.56 44.83 69.11 44.83 68.98V60.15H46.27V72.57H46.66C47.4 72.57 48.27 72.08 48.27 71.85V60.15H49.76V67.15C49.76 67.35 49.71 67.45 49.47 67.45C49.24 67.45 48.34 67.4 48.34 67.4V67.65C48.88 67.76 49.13 67.96 49.27 68.23C49.44 68.52 49.47 69 49.49 69.61C51.43 69.43 51.69 68.7 51.69 67.36V60.43C52.01 60.36 52.26 60.22 52.35 60.09L50.44 58.65L49.58 59.64H48.27V56.71C48.75 56.64 48.88 56.46 48.91 56.2ZM38.1 59.21H40V62.54H38.1ZM38.26 55.72C38.24 56.58 38.17 57.79 38.1 58.62L36.24 57.9V72.13H36.58C37.52 72.13 38.1 71.68 38.1 71.54V70.37H40.08V71.52H40.38C40.98 71.52 41.91 71.18 41.93 71.04V66.36C42.27 66.28 42.51 66.14 42.61 66L40.78 64.61L39.9 65.55H38.1V63.06H40V63.94H40.31C40.92 63.94 41.84 63.6 41.86 63.48V59.5C42.2 59.43 42.43 59.28 42.54 59.16L40.71 57.75L39.82 58.71H38.91C39.34 58.09 39.93 57.23 40.31 56.64C40.71 56.62 40.94 56.46 40.99 56.17ZM38.1 66.07H40.08V69.87H38.1Z" />
+</group>
+</vector>

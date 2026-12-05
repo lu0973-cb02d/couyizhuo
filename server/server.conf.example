@@ -1,0 +1,59 @@
+# KBoard server configuration (properties format). Copy to server.conf and edit.
+# Every key can also be given as an environment variable: KBOARD_ + key in upper case,
+# dots replaced by underscores (tls.keystore_password -> KBOARD_TLS_KEYSTORE_PASSWORD).
+# Environment variables win over this file. install.sh fills in the password for you.
+
+# ---- network ----
+bind=0.0.0.0
+port=8443
+
+# ---- TLS (PKCS12 keystore) ----
+# install.sh makes a self-signed one; players enter its fingerprint in the app (设置 › 联机服务器).
+# A CA certificate (e.g. Let's Encrypt) converted to PKCS12 also works; then the fingerprint can stay empty.
+tls.keystore=/opt/kboard/conf/keystore.p12
+tls.keystore_password=CHANGE_ME
+tls.key_alias=kboard
+# tls.key_password=          # defaults to the keystore password
+
+# ---- storage / logging ----
+db.path=/opt/kboard/data/kboard.db
+log.level=INFO
+
+# ---- optional: invite code required to register (leave empty for open registration) ----
+register.invite_code=
+
+# ---- optional: SMTP for password recovery by email. Leave host empty to disable. ----
+smtp.host=
+smtp.port=587
+# starttls | ssl | none
+smtp.security=starttls
+smtp.user=
+smtp.password=
+smtp.from=
+
+# ---- rate limits (token buckets) ----
+# per IP address, for login/register/password/forgot/reset
+rate.ip_burst=20
+rate.ip_per_minute=20
+# per username
+rate.user_burst=8
+rate.user_per_minute=4
+# password-recovery mails per username
+rate.forgot_burst=3
+rate.forgot_per_hour=3
+
+# ---- WebSocket ----
+ws.max_frame_bytes=65536
+ws.ping_seconds=20
+# close a connection that has not sent its first message after this long (later silence is fine;
+# ping/pong every ws.ping_seconds detects connections whose phone has gone)
+ws.idle_seconds=60
+ws.msg_burst=60
+ws.msg_per_second=30
+ws.max_connections=100
+ws.max_per_user=3
+
+# 可选的只读维护接口：额外的 TLS 端口和维护令牌的 SHA-256（状态、日志尾部、关闭卡住的房间）。
+# 令牌本身不放在服务器上；留空则 /admin 接口关闭（默认）。安装包带 admin.conf 时由 install.sh 自动填写。
+admin.port=0
+admin.token_sha256=

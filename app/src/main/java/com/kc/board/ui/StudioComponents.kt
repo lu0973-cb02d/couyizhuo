@@ -1,0 +1,332 @@
+package com.kc.board.ui
+
+import androidx.compose.ui.layout.onSizeChanged
+import android.graphics.Typeface
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.kc.board.shared.table.TableGame
+
+internal val TableGame.title: String
+    get() =
+        when (this) {
+            TableGame.GOMOKU -> "五子棋"
+            TableGame.XIANGQI -> "中国象棋"
+            TableGame.LUDO -> "飞行棋"
+            TableGame.BLACKJACK -> "21点"
+            TableGame.ZHAJINHUA -> "炸金花"
+            TableGame.DOUDIZHU -> "斗地主"
+            TableGame.HOLDEM -> "德州扑克"
+        }
+
+internal enum class Glyph {
+    BACK,
+    NEXT,
+    RULES,
+    RADIO,
+    SETTINGS,
+    DICE,
+    LEDGER,
+}
+
+@Composable
+internal fun GlyphImage(glyph: Glyph, tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val u = size.minDimension / 24f
+        fun p(x: Int, y: Int) = Offset(x * u, y * u)
+        fun line(ax: Int, ay: Int, bx: Int, by: Int) =
+            drawLine(tint, p(ax, ay), p(bx, by), u * 1.65f, StrokeCap.Round)
+        when (glyph) {
+            Glyph.BACK -> {
+                line(15, 5, 8, 12)
+                line(8, 12, 15, 19)
+            }
+            Glyph.NEXT -> {
+                line(4, 12, 19, 12)
+                line(13, 6, 19, 12)
+                line(13, 18, 19, 12)
+            }
+            Glyph.RULES -> {
+                drawCircle(tint, 9 * u, p(12, 12), style = Stroke(u * 1.5f))
+                drawCircle(tint, u, p(12, 8))
+                line(12, 12, 12, 16)
+            }
+            Glyph.RADIO -> {
+                drawCircle(tint, 1.7f * u, p(12, 13))
+                for (r in listOf(5f, 9f)) {
+                    val box = androidx.compose.ui.geometry.Size(2 * r * u, 2 * r * u)
+                    val org = p(12, 13) - Offset(r * u, r * u)
+                    drawArc(
+                        tint,
+                        137f,
+                        86f,
+                        false,
+                        org,
+                        box,
+                        style = Stroke(1.6f * u, cap = StrokeCap.Round),
+                    )
+                    drawArc(
+                        tint,
+                        317f,
+                        86f,
+                        false,
+                        org,
+                        box,
+                        style = Stroke(1.6f * u, cap = StrokeCap.Round),
+                    )
+                }
+            }
+            Glyph.SETTINGS -> {
+                for ((x, y) in listOf(8 to 7, 16 to 16)) {
+                    line(3, y, 21, y)
+                    drawCircle(tint, 3f * u, p(x, y))
+                }
+            }
+            Glyph.DICE -> {
+                drawRoundRect(
+                    tint,
+                    p(3, 3),
+                    androidx.compose.ui.geometry.Size(18 * u, 18 * u),
+                    androidx.compose.ui.geometry.CornerRadius(4 * u),
+                    style = Stroke(u * 1.6f),
+                )
+                for ((x, y) in listOf(8 to 8, 16 to 8, 12 to 12, 8 to 16, 16 to 16)) drawCircle(
+                    tint,
+                    u * 1.3f,
+                    p(x, y),
+                )
+            }
+            Glyph.LEDGER -> {
+                drawRoundRect(
+                    tint,
+                    p(4, 3),
+                    androidx.compose.ui.geometry.Size(16 * u, 18 * u),
+                    androidx.compose.ui.geometry.CornerRadius(3 * u),
+                    style = Stroke(u * 1.6f),
+                )
+                line(8, 9, 16, 9)
+                line(8, 13, 16, 13)
+                line(8, 17, 13, 17)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun RoundButton(label: String, glyph: Glyph, onClick: () -> Unit) {
+    Box(
+        Modifier.size(48.dp)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier.size(39.dp)
+                .background(KBoardColors.surface, CircleShape)
+                .border(1.dp, KBoardColors.divider, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            GlyphImage(glyph, KBoardColors.ink, Modifier.size(22.dp))
+        }
+    }
+}
+
+@Composable
+internal fun StudioHeader(
+    title: String,
+    onBack: () -> Unit,
+    extra: @Composable (() -> Unit)? = null,
+) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 60.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RoundButton("返回", Glyph.BACK, onBack)
+        Text(
+            title,
+            Modifier.weight(1f).padding(horizontal = 10.dp),
+            color = KBoardColors.ink,
+            fontSize = 22.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+        extra?.invoke()
+    }
+}
+
+@Composable
+internal fun ActionChoices(labels: List<String>, current: Int, minChoiceWidth: Dp = 67.dp, onSelect: (Int) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val vertical = maxWidth / labels.size < minChoiceWidth
+        @Composable
+        fun Choice(i: Int, modifier: Modifier) {
+            val active = i == current
+            val p = KBoardColors
+            val shape = RoundedCornerShape(10.dp)
+            Box(
+                modifier
+                    .heightIn(min = 48.dp)
+                    .clip(shape)
+                    .background(if (active) p.amber else p.panel)
+                    // Unselected choices keep an outline so each one reads as something to tap.
+                    .border(1.dp, if (active) Color.Transparent else p.divider, shape)
+                    .selectable(selected = active, role = Role.RadioButton) { onSelect(i) }
+                    .padding(horizontal = 3.dp, vertical = 7.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    labels[i],
+                    color = if (active) p.onAccent else p.ink,
+                    fontSize = 14.sp,
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+            }
+        }
+        if (vertical)
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                labels.indices.forEach { Choice(it, Modifier.fillMaxWidth()) }
+            }
+        else
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                labels.indices.forEach { Choice(it, Modifier.weight(1f)) }
+            }
+    }
+}
+
+/**
+ * A dialog body that scrolls, with a hairline at whichever edge has more content beyond it, so a choice cut by
+ * the edge reads as "more below" rather than as a broken control.
+ */
+@Composable
+internal fun EdgedScrollColumn(modifier: Modifier = Modifier, spacing: Dp = 4.dp, content: @Composable ColumnScope.() -> Unit) {
+    val scroll = rememberScrollState()
+    val line = KBoardColors.divider
+    Column(modifier) {
+        HorizontalDivider(color = if (scroll.canScrollBackward) line else Color.Transparent)
+        Column(
+            Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(scroll).padding(vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(spacing), content = content,
+        )
+        HorizontalDivider(color = if (scroll.canScrollForward) line else Color.Transparent)
+    }
+}
+
+/**
+ * The bottom drawer every form and sheet uses (room forms, table setup, the score sheet): full width, at most
+ * ~90% of the screen, a scrolling body and a pinned action bar. [confirm] is the one solid gold button
+ * (red when [destructive]); [cancel] is a quiet text button, or - with no [confirm] - a plain outlined "close".
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun StudioSheet(
+    title: String,
+    onDismiss: () -> Unit,
+    confirm: String?,
+    onConfirm: () -> Unit,
+    confirmEnabled: Boolean = true,
+    cancel: String? = "取消",
+    destructive: Boolean = false,
+    onRules: (() -> Unit)? = null,
+    spacing: Dp = 12.dp,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val p = KBoardColors
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val maxHeight = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp * .9f
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = state,
+        containerColor = p.surface,
+        contentColor = p.ink,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+    ) {
+        // When the content grows (e.g. choosing 人机练习 adds rows), the sheet can stay at its old
+        // offset on a slow phone and push the buttons off screen. Settle it again after each change.
+        var contentHeight by remember { mutableIntStateOf(0) }
+        LaunchedEffect(contentHeight) {
+            if (contentHeight == 0) return@LaunchedEffect
+            withFrameNanos { }
+            if (state.targetValue == SheetValue.Expanded && state.currentValue == SheetValue.Expanded) runCatching { state.expand() }
+        }
+        Column(Modifier.fillMaxWidth().heightIn(max = maxHeight).onSizeChanged { contentHeight = it.height }) {
+            // One height with or without the 查看规则 link, so switching to the rules never resizes the sheet.
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    title,
+                    Modifier.weight(1f).padding(vertical = 6.dp),
+                    color = p.ink, fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
+                )
+                if (onRules != null) SheetLink("查看规则", onRules)
+            }
+            EdgedScrollColumn(Modifier.weight(1f, fill = false).padding(horizontal = 20.dp), spacing) { content() }
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (confirm == null) {
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = p.ink),
+                    ) { Text(cancel ?: "关闭") }
+                } else {
+                    if (cancel != null)
+                        TextButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            colors = ButtonDefaults.textButtonColors(contentColor = p.mutedInk),
+                        ) { Text(cancel) }
+                    Button(
+                        onClick = onConfirm,
+                        enabled = confirmEnabled,
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (destructive) p.error else p.amber,
+                            contentColor = p.onAccent,
+                        ),
+                    ) { Text(confirm, fontWeight = FontWeight.SemiBold) }
+                }
+            }
+        }
+    }
+}
+
+/** A quiet in-sheet text link such as "查看规则", with a 48dp target. */
+@Composable
+internal fun SheetLink(label: String, onClick: () -> Unit) {
+    TextButton(
+        onClick = onClick,
+        modifier = Modifier.heightIn(min = 48.dp),
+        colors = ButtonDefaults.textButtonColors(contentColor = KBoardColors.jade),
+    ) { Text(label, fontSize = 14.sp) }
+}

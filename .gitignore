@@ -4,3 +4,8 @@ build/
 local.properties
 .kotlin/
 logs/
+
+# 签名密钥库不入库
+*.jks
+*.keystore
+*.p12

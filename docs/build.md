@@ -1,19 +1,26 @@
 # 构建与设备验证
 
-项目的 Android 应用 ID 为 `com.kc.board.android`，版本为 `1.1.5`（10105）。Android 6.0（API 23）为最低版本，编译与目标 API 为 36。`shared` 同时生成 Android 库和可在 Windows、Linux、macOS 的 Java 17+ 环境使用的 JVM 库。
+项目的 Android 应用 ID 为 `com.kc.board.android`，版本为 `1.5.0`（10500）。Android 6.0（API 23）为最低版本，编译与目标 API 为 36。`shared` 同时生成 Android 库和可在 Windows、Linux、macOS 的 Java 17+ 环境使用的 JVM 库。
 
 ## 开发机
 
-安装 JDK 21、Android SDK Platform 36、Build Tools 35.0.0 和 Platform Tools。设置 `JAVA_HOME` 与 `ANDROID_HOME`（或在本机 `local.properties` 中设置 `sdk.dir`），从含 `gradlew` 的工程根目录执行。
+安装 JDK 17 或更高版本（1.5.0 的发行包分别用 JDK 21 和 JDK 17 构建过，DEX 一致）、Android SDK Platform 36、Build Tools 35.0.0 和 Platform Tools。设置 `JAVA_HOME` 与 `ANDROID_HOME`（或在本机 `local.properties` 中设置 `sdk.dir`），从含 `gradlew` 的工程根目录执行。
 
 ```sh
 ./scripts/check-android.sh
 ```
 
-该命令编译调试应用 APK 与设备测试 APK，并执行共享层 Android/JVM 与桌面 JVM 的单元测试。首次构建需要访问 Gradle、Google Maven 与 Maven Central。国内镜像或预填充的 `.m2/repository` 可以提供同一坐标的构件。离线 Maven 仓库包含同版的 Linux 与 Windows AAPT2。各主机需安装与本机系统匹配的 JDK、Android SDK 和 Gradle 9.5.0（或预填对应的 Wrapper 分发包）。备齐后可加 `--offline`。Windows 可在工程根目录执行以下命令。
+该命令编译调试应用 APK 与设备测试 APK，并执行共享层 Android/JVM 与桌面 JVM 的单元测试。首次构建需要访问 Gradle、Google Maven 与 Maven Central。国内镜像或预填充的 `.m2/repository` 可以提供同一坐标的构件。各主机需安装与本机系统匹配的 JDK、Android SDK 和 Gradle 9.5.0（或预填对应的 Wrapper 分发包）。依赖缓存备齐后可加 `--offline`。Windows 可在工程根目录执行以下命令。
 
 ```bat
 gradlew.bat :shared:desktopTest :shared:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
+```
+
+Windows 上 Android Gradle 插件拒绝含中文等非 ASCII 字符的工程路径。工程放在这类目录时，可先用 `subst` 映射一个临时盘符，在盘符路径下构建，结束后用 `subst K: /d` 取消映射。
+
+```bat
+subst K: "C:\路径\含中文的上级目录"
+cd /d K:\couyizhuo
 ```
 
 完全离线时，若已解压 Gradle 9.5.0，Linux 可将 `GRADLE_HOME` 设为解压目录，Windows 可把命令开头的 `gradlew.bat` 换成 `"%GRADLE_HOME%\bin\gradle.bat" --offline`，直接使用本地分发包。
@@ -26,10 +33,10 @@ gradlew.bat :shared:desktopTest :shared:testDebugUnitTest :app:testDebugUnitTest
 | 共享规则与桌面核心 | `shared/src/commonMain`、`shared/build/libs`（运行 `:shared:desktopJar` 生成 JAR） |
 | JVM 测试逐条结果 | `shared/build/test-results`、`app/build/test-results` |
 
-随交付的 `Yijian-1.1.0-maven-offline.zip` 与 1.1.5 共用，包含本工程所用的 Maven 构件及逐文件 SHA-256。在源码包的 `Yijian` 目录解压依赖包，目录下应出现 `.m2/repository/` 和 `MAVEN-SHA256SUMS.txt`。本地安装 JDK 21、Android SDK 和 Gradle 9.5.0 后，可直接运行以下命令。使用 Wrapper 时需预先下载其发行包。
+完整的发布前检查可运行以下命令。
 
 ```sh
-gradle --offline :shared:desktopTest :shared:testDebugUnitTest :app:assembleDebugAndroidTest :app:lintRelease :app:assembleRelease
+./gradlew :shared:desktopTest :shared:testDebugUnitTest :app:assembleDebugAndroidTest :app:lintRelease :app:assembleRelease
 ```
 
 项目固定 Gradle 9.5.0、Kotlin 2.2.20、AGP 8.9.2 和 D8/R8 8.10.21。Gradle Wrapper 会检验官方发布的分发包 SHA-256。D8/R8 版本满足 Kotlin 2.2 类元数据格式的要求。
@@ -44,7 +51,7 @@ bash quality/run-board-audit.sh --player-records /path/to/session.kb2
 
 ## 签名
 
-交付 APK 使用 release 构建类型，关闭调试，并开启 R8 代码压缩与 Android 资源压缩。本次封装采用独立保管的测试分发证书，SHA-256 为 `d5d8e0ada7818d3b4ec83aceb233aca6cdeab1e94f9c0b8e175fe5637023684e`。同一应用 ID 的覆盖安装要求相同证书。
+交付 APK 使用 release 构建类型，关闭调试，并开启 R8 代码压缩与 Android 资源压缩。GitHub Releases 发布的 APK 自 1.5.0 起由维护者保管的发布密钥签名，证书 SHA-256 为 `994c7cadc631472c19d6170770801beb571f6444f4b499cc9d2662b202c8ed49`。同一应用 ID 的覆盖安装要求相同证书，所以自行构建并签名的 APK 不能覆盖安装官方发布包，反之亦然。
 
 ```sh
 ./scripts/check-android.sh --release

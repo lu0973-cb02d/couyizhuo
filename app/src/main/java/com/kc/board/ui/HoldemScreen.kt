@@ -136,6 +136,7 @@ private fun HeSeat(view: HoldemView, seat: HoldemSeatView, name: String, compute
                 fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("${seat.stack}", color = FeltInk.Gold.copy(alpha = fade), fontSize = 10.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         }
+        val badge = seat.inHand && !out && view.street != HoldemStreet.SETTLED && (seat.streetBet > 0 || seat.lastAction != null)
         val line = seat.status() ?: seat.lastAction ?: seat.streetBet.takeIf { it > 0 }?.let { "已下 $it" }
         @Composable
         fun Outcome(modifier: Modifier = Modifier) = when {
@@ -149,6 +150,8 @@ private fun HeSeat(view: HoldemView, seat: HoldemSeatView, name: String, compute
                 // Squeezed onto one line, a losing hand keeps only its figure; the winner keeps its hand name.
                 Text(signedPoints(net) + (seat.handName?.takeIf { !compact || net > 0 }?.let { " $it" } ?: ""), modifier, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 10.sp,
                     fontWeight = FontWeight.Bold, color = netColor(net))
+            // The live bet and last action sit in their own bright badge below the cards.
+            badge -> Spacer(modifier)
             else -> Text(line ?: " ", modifier, color = FeltInk.Ink, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -163,6 +166,7 @@ private fun HeSeat(view: HoldemView, seat: HoldemSeatView, name: String, compute
             else Spacer(Modifier.height(SEAT_CARD * 1.4f))
         }
         if (!compact) Outcome()
+        if (badge) FeltBetBadge(seat.streetBet, seat.lastAction)
         if (toppedUp && view.street == HoldemStreet.SETTLED) FeltTag("已补码", small = true)
     }
 }
@@ -208,10 +212,10 @@ private fun HeMySeat(view: HoldemView, seat: HoldemSeatView, name: String, cardW
                     seat.handName?.let { FeltTag(it, gold = (net ?: 0) > 0, muted = seat.folded) }
                     if (toppedUp && view.street == HoldemStreet.SETTLED) FeltTag("已补码")
                 }
-                if (seat.streetBet > 0 && view.street != HoldemStreet.SETTLED)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        ChipStack(seat.streetBet, chipSize = 16.dp)
-                        Text("本轮 ${seat.streetBet} · 本手 ${seat.handBet}", color = FeltInk.Muted, fontSize = 11.sp)
+                if (seat.inHand && !seat.folded && view.street != HoldemStreet.SETTLED && (seat.streetBet > 0 || seat.lastAction != null))
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        FeltBetBadge(seat.streetBet, seat.lastAction, large = true)
+                        if (seat.handBet > seat.streetBet) Text("本手共下 ${seat.handBet}", color = FeltInk.Muted, fontSize = 11.sp)
                     }
                 else if (seat.handBet > 0 && view.street != HoldemStreet.SETTLED) Text("本手共下 ${seat.handBet}", color = FeltInk.Muted, fontSize = 11.sp)
             }

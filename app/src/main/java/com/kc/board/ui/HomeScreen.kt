@@ -75,7 +75,7 @@ internal fun HomeScreen(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    "凑一桌", color = p.ink, fontFamily = headingFont, fontWeight = FontWeight.Bold,
+                    "弈叙", color = p.ink, fontFamily = headingFont, fontWeight = FontWeight.Bold,
                     fontSize = 30.sp, letterSpacing = 2.sp, lineHeight = 38.sp,
                 )
                 Text("$hello，$name", color = p.mutedInk, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -19,7 +19,7 @@ internal object OnlineRooms {
 
     private fun parse(json: JSONObject): OnlineRoom {
         val game = TableGame.entries.find { it.name == json.optString("game") }
-            ?: throw OnlineException("bad_room", "这个房间的玩法需要更新凑一桌才能加入")
+            ?: throw OnlineException("bad_room", "这个房间的玩法需要更新弈叙才能加入")
         val code = json.optString("code")
         val instance = json.optString("instance")
         if (!code.matches(Regex("[0-9]{4}")) || !instance.matches(Regex("[a-f0-9]{14}")))

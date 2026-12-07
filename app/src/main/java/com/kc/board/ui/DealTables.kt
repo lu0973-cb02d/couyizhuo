@@ -27,6 +27,7 @@ import com.kc.board.shared.deal.computerName
 import com.kc.board.shared.table.TableGame
 import java.security.SecureRandom
 import kotlin.random.asKotlinRandom
+import com.kc.board.net.ComputerPace
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -87,7 +88,6 @@ internal fun LocalDealTable(
     var scores by remember(scoreKey) { mutableStateOf(LocalScores.load(prefs, scoreKey, names)) }
     var showScores by rememberSaveable { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
-    val animate = LocalMotion.current
 
     fun commit() {
         table.takeSettlement()?.let { result ->
@@ -112,9 +112,11 @@ internal fun LocalDealTable(
         if (paused) return@LaunchedEffect
         val seat = table.waiting().filter { it != 0 }.minOrNull() ?: return@LaunchedEffect
         val before = table.revision
-        delay(if (animate) 560 else 40)
+        // The think time is the player's chosen 人机速度 and does not depend on the motion switch, which only governs animation.
+        val move = table.computerMove(seat, setup.difficulty, tableRandom) ?: return@LaunchedEffect
+        delay(ComputerPace.of(prefs.getString(ComputerPace.PREF_KEY, null)).delayFor(game, move, tableRandom))
         if (table.revision != before) return@LaunchedEffect
-        table.computerMove(seat, setup.difficulty, tableRandom)?.let { if (table.act(seat, it)) commit() }
+        if (table.act(seat, move)) commit()
     }
     val view = remember(table, revision) { decodeView(game, table.view(0)) } ?: return
     val mode = "人机 · ${listOf("入门", "标准", "进阶")[setup.difficulty]}"

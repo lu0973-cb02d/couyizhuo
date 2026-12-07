@@ -456,7 +456,8 @@ class HoldemTable private constructor(
                 FoldReveal.AT_SETTLE -> settled
                 FoldReveal.ON_FOLD -> true
             }
-            val visible = inHand[s] && hole[s].isNotEmpty() && (viewer == s || revealed[s] || foldShown)
+            // Once the hand is over every dealt-in hand is turned up (folded ones too) until the next hand.
+            val visible = inHand[s] && hole[s].isNotEmpty() && (settled || viewer == s || revealed[s] || foldShown)
             HoldemSeatView(
                 seat = s,
                 stack = stacks[s],

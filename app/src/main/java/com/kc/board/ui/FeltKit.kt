@@ -10,6 +10,12 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import com.kc.board.shared.score.ScoreBook
 import com.kc.board.shared.score.ScoreKind
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -24,6 +30,9 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -191,7 +200,7 @@ internal fun FeltMySeat(
             }
         }
         if (!compact) Row(verticalAlignment = Alignment.CenterVertically) {
-            if (chips) { Chip(100, 16.dp); Spacer(Modifier.width(5.dp)) }
+            if (chips) { Chip(100, 16.dp, decorative = true); Spacer(Modifier.width(5.dp)) }
             Text(figureLabel, color = FeltInk.Muted, fontSize = 12.sp)
             Spacer(Modifier.width(4.dp))
             Text(figure, color = FeltInk.Gold, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1)
@@ -268,5 +277,49 @@ internal fun EqualHeightRow(
         layout(constraints.maxWidth, rowHeight) {
             placeables.forEachIndexed { i, parts -> parts.forEach { it.place(shift + i * (cellWidth + gap), 0) } }
         }
+    }
+}
+
+/** The engine's wording of a betting action, shortened for a seat label: "跟注 20" -> "跟 20", "加注到 60" -> "加到 60", "全下 300" -> "全下". */
+internal fun shortBetAction(raw: String): String = when {
+    raw.startsWith("跟注 ") -> "跟 " + raw.removePrefix("跟注 ")
+    raw.startsWith("加注到 ") -> "加到 " + raw.removePrefix("加注到 ")
+    raw.startsWith("全下") -> "全下"
+    else -> raw
+}
+
+/**
+ * What a seat has put in and what it just did, as one eye-catching label: a chip with the amount on a coloured
+ * pill, and the latest action as a tag beside it (wrapping under the pill on a narrow seat). A new action or amount
+ * lights both up in gold for a moment so the table's last move is easy to spot. [amount] 0 leaves out the pill.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+internal fun FeltBetBadge(amount: Int, action: String?, modifier: Modifier = Modifier, large: Boolean = false, amountLabel: String = "本轮已下") {
+    var hot by remember { mutableStateOf(false) }
+    var seen by remember { mutableStateOf(false) }
+    // The first draw is not a "new" move: only a change while the table is on screen flashes.
+    LaunchedEffect(amount, action) {
+        if (!seen) { seen = true; return@LaunchedEffect }
+        hot = true
+        delay(1800)
+        hot = false
+    }
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        if (amount > 0) {
+            Row(
+                Modifier.clip(RoundedCornerShape(10.dp))
+                    .background(if (hot) FeltInk.Gold else Color(0xFF14110A).copy(alpha = .72f))
+                    .border(1.5.dp, FeltInk.Gold, RoundedCornerShape(10.dp))
+                    .padding(start = 3.dp, end = if (large) 8.dp else 6.dp, top = 1.dp, bottom = 1.dp)
+                    .clearAndSetSemantics { contentDescription = "$amountLabel $amount" },
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Chip(100, if (large) 20.dp else 16.dp)
+                Text("$amount", color = if (hot) Color(0xFF2B2410) else FeltInk.Gold, fontSize = if (large) 16.sp else 13.sp,
+                    fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false)
+            }
+        }
+        if (action != null) FeltTag(shortBetAction(action), gold = hot, small = !large)
     }
 }

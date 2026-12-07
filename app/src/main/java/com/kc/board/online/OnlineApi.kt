@@ -54,7 +54,7 @@ internal suspend fun OnlineApi.check(server: ServerAddress): String? = withConte
     try {
         OnlineHttp.build(server).newCall(request).execute().use { resp ->
             if (resp.isSuccessful) OnlineParsing.healthError(resp.body?.string().orEmpty())
-            else "服务器返回 ${resp.code}，请确认地址指向凑一桌服务器"
+            else "服务器返回 ${resp.code}，请确认地址指向弈叙服务器"
         }
     } catch (e: IOException) {
         if (OnlineParsing.isTlsFailure(e)) OnlineParsing.MSG_TLS else OnlineParsing.MSG_NETWORK

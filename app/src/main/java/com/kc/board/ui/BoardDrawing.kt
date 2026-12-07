@@ -4,6 +4,7 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -40,6 +41,7 @@ import com.kc.board.shared.games.chess.*
 import com.kc.board.shared.games.gomoku.*
 import kotlin.math.PI
 import kotlin.math.roundToInt
+import kotlin.math.cos
 import kotlin.math.sin
 
 internal val boardPaper = Color(0xFFF0DCB6)
@@ -446,6 +448,17 @@ internal fun XiangqiBoard(
                     label = "glow",
                 )
         else remember { mutableFloatStateOf(.75f) }
+    // What the move just made did: a capture bursts the taken piece, a check or mate gets a banner.
+    val mover = trail.prior?.takeIf { it.ply + 1 == state.ply }?.sideToMove
+    val call = remember(state) { XiangqiCall.of(trail.prior, state, engine) }
+    val callMs = when (call) {
+        XiangqiCall.MATE, XiangqiCall.STALEMATE -> 2000
+        XiangqiCall.CHECK -> 1500
+        XiangqiCall.CAPTURE -> 950
+        null -> 0
+    }
+    val callFx = remember(state.ply) { Animatable(if (call != null) 0f else 1f) }
+    LaunchedEffect(callFx) { if (callFx.value < 1f) callFx.animateTo(1f, tween(callMs, easing = LinearEasing)) }
     val lift = remember { Animatable(0f) }
     LaunchedEffect(selected, motion) {
         if (selected == null) lift.snapTo(0f)
@@ -715,8 +728,101 @@ internal fun XiangqiBoard(
                     serif,
                     lift = 1f,
                 )
+            if (call != null && mover != null && callFx.value < 1f) {
+                val elapsed = callFx.value * callMs
+                if (fallen != null && last != null)
+                    drawCaptureBurst(point(last), gap, radius, fallen, mover, elapsed, call == XiangqiCall.CAPTURE, motion, paint, serif)
+                if (call != XiangqiCall.CAPTURE)
+                    drawCallBanner(call, mover, edge + gap * 4.5f, gap, elapsed, callMs, motion, paint, serif)
+            }
         }
     }
+}
+
+private fun ease(t: Float): Float = 1f - (1f - t.coerceIn(0f, 1f)).let { it * it * it }
+private fun span(elapsed: Float, from: Float, length: Float): Float = ((elapsed - from) / length).coerceIn(0f, 1f)
+private val sideInk = mapOf(ChessSide.RED to Color(0xFFA13E32), ChessSide.BLACK to Color(0xFF1F2522))
+
+/**
+ * A taken piece: once the capturing piece lands (about 220 ms), the taken one shatters outward with a
+ * shock ring; on a plain capture a round 「吃」 seal in the capturing side's colour stamps the square.
+ * Without motion only the seal fades in and out.
+ */
+private fun DrawScope.drawCaptureBurst(
+    at: Offset, gap: Float, radius: Float, taken: ChessPiece, mover: ChessSide, elapsed: Float,
+    seal: Boolean, motion: Boolean, paint: Paint, face: Typeface,
+) {
+    val rim = if (taken.side == ChessSide.RED) boardRed else darkStone
+    if (motion) {
+        val t = span(elapsed, 200f, 620f)
+        if (t > 0f && t < 1f) {
+            if (t < .3f) drawCircle(Color(0xFFFFF3D6).copy(alpha = .75f * (1f - t / .3f)), radius * (1.05f + .6f * t), at)
+            drawCircle(rim.copy(alpha = .55f * (1f - t)), gap * (.45f + 1.15f * ease(t)), at, style = Stroke(gap * (.02f + .07f * (1f - t))))
+            for (i in 0 until 8) {
+                val angle = (i * 45f + 22.5f + (i * 37 % 17) - 8f) * PI.toFloat() / 180f
+                val reach = gap * (.18f + (1.05f + (i % 3) * .18f) * ease(t))
+                val c = at + Offset(cos(angle) * reach, sin(angle) * reach + gap * .9f * t * t)
+                val turn = (if (i % 2 == 0) 1f else -1f) * t * 4.2f + angle
+                val s = radius * (.42f + (i % 2) * .1f) * (1f - .35f * t)
+                val shard = Path().apply {
+                    moveTo(c.x + cos(turn) * s, c.y + sin(turn) * s)
+                    lineTo(c.x + cos(turn + 2.3f) * s * .8f, c.y + sin(turn + 2.3f) * s * .8f)
+                    lineTo(c.x + cos(turn + 3.9f) * s * .7f, c.y + sin(turn + 3.9f) * s * .7f)
+                    close()
+                }
+                drawPath(shard, Color(0xFFF2DCAD).copy(alpha = 1f - t))
+                drawPath(shard, rim.copy(alpha = .9f * (1f - t)), style = Stroke(gap * .025f))
+            }
+        }
+    }
+    if (!seal) return
+    val s = span(elapsed, if (motion) 240f else 0f, 700f)
+    if (s <= 0f || s >= 1f) return
+    val alpha = (s / .12f).coerceAtMost(1f) * (1f - span(s, .7f, .3f))
+    val grow = if (motion) 1f + .5f * (1f - ease(s / .25f)) else 1f
+    val ink = sideInk.getValue(mover)
+    val r = gap * .5f * grow
+    val spot = at + Offset(gap * .42f, -gap * .42f)
+    drawCircle(Color(0xFFFFF6E2).copy(alpha = .94f * alpha), r, spot)
+    drawCircle(ink.copy(alpha = alpha), r, spot, style = Stroke(gap * .06f))
+    boardText("吃", spot, r * 1.15f, ink.copy(alpha = alpha), paint, face)
+}
+
+/**
+ * 将军 / 绝杀 / 困毙: a ribbon in the moving side's colour opens across the river, the words pop in,
+ * and the board edge flashes red for a check or a mate. Without motion it simply fades in and out.
+ */
+private fun DrawScope.drawCallBanner(
+    call: XiangqiCall, mover: ChessSide, centerY: Float, gap: Float, elapsed: Float, total: Int,
+    motion: Boolean, paint: Paint, face: Typeface,
+) {
+    val t = span(elapsed, 120f, total - 120f)
+    if (t <= 0f || t >= 1f) return
+    val fade = 1f - span(t, .8f, .2f)
+    val strong = call != XiangqiCall.CHECK
+    if (motion && call != XiangqiCall.STALEMATE) {
+        val flash = (1f - t / .45f).coerceIn(0f, 1f)
+        if (flash > 0f) drawRect(
+            Brush.radialGradient(
+                0f to Color.Transparent, .62f to Color.Transparent, 1f to hintRed.copy(alpha = (if (strong) .5f else .36f) * flash),
+                center = center, radius = size.maxDimension * .72f,
+            ),
+        )
+    }
+    val open = if (motion) ease(t / .14f) else 1f
+    val half = gap * (if (strong) .82f else .7f)
+    val width = size.width * open
+    val band = sideInk.getValue(mover).copy(alpha = .92f * fade * (if (motion) 1f else (t / .1f).coerceAtMost(1f)))
+    drawRect(band, Offset((size.width - width) / 2f, centerY - half), Size(width, half * 2f))
+    val gold = Color(0xFFE8C77A).copy(alpha = fade * open)
+    drawLine(gold, Offset((size.width - width) / 2f, centerY - half + gap * .08f), Offset((size.width + width) / 2f, centerY - half + gap * .08f), gap * .03f)
+    drawLine(gold, Offset((size.width - width) / 2f, centerY + half - gap * .08f), Offset((size.width + width) / 2f, centerY + half - gap * .08f), gap * .03f)
+    val pop = if (motion) 1f + .5f * (1f - ease(span(t, .06f, .16f))) else 1f
+    val textAlpha = (if (motion) span(t, .06f, .08f) else (t / .1f).coerceAtMost(1f)) * fade
+    val words = call.words.toList().joinToString("  ")
+    val color = if (strong) Color(0xFFFFD98A) else Color(0xFFFFF4DE)
+    boardText(words, Offset(size.width / 2f + gap * .03f, centerY + gap * .04f), gap * 1.02f * pop, Color.Black.copy(alpha = .35f * textAlpha), paint, face)
+    boardText(words, Offset(size.width / 2f, centerY), gap * 1.02f * pop, color.copy(alpha = textAlpha), paint, face)
 }
 
 /**

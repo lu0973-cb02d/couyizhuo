@@ -192,7 +192,7 @@ class Phone:
 
 def gomoku(p):
     p.restart()
-    p.wait("凑一桌")
+    p.wait("弈叙")
     p.capture("home")
     p.click("五子棋")
     p.click("同机双人")

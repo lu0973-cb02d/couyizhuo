@@ -17,37 +17,27 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-// ---------------------------------------------------------------- geometry (board units 0..14)
+// ---------------------------------------------------------------- geometry (grid units 0..17, see FlightGeometry)
 
 internal val flightNamesAll = listOf("红方", "黄方", "绿方", "蓝方")
 
-private val quarterCells =
-    listOf(1 to 6, 2 to 6, 3 to 6, 4 to 6, 5 to 6, 6 to 5, 6 to 4, 6 to 3, 6 to 2, 6 to 1, 6 to 0, 7 to 0, 8 to 0)
+/** Rotates a red-quarter coordinate into the given colour's quarter (0 red, 1 yellow, 2 green, 3 blue). */
+internal fun quadrant(x: Float, y: Float, q: Int): Offset = FlightGeometry.rotate(Offset(x, y), q)
 
-/** Rotates a quadrant-0 coordinate into the given colour's quadrant (0 red, 1 yellow, 2 green, 3 blue). */
-internal fun quadrant(x: Float, y: Float, q: Int): Offset =
-    when (q) {
-        0 -> Offset(x, y)
-        1 -> Offset(14f - y, x)
-        2 -> Offset(14f - x, 14f - y)
-        else -> Offset(y, 14f - x)
-    }
+/** Centres of the absolute track squares 0..51; square 13·c is colour c's first square. */
+internal val flightRoute: List<Offset> = List(52) { FlightGeometry.shapeCentre(FlightGeometry.trackShape(it)) }
 
-/** Absolute track squares 0..51; square 13·c is colour c's start. */
-internal val flightRoute: List<Offset> =
-    List(52) { i ->
-        val (x, y) = quarterCells[i % 13]
-        quadrant(x.toFloat(), y.toFloat(), i / 13)
-    }
+internal fun hangarSlot(color: Int, id: Int) = FlightGeometry.hangarSlot(color, id)
 
-internal fun hangarSlot(color: Int, id: Int) = quadrant(1.4f + (id % 2) * 2.2f, 1.9f + (id / 2) * 2.1f, color)
+internal fun homeLane(color: Int, step: Int) = FlightGeometry.shapeCentre(FlightGeometry.laneShape(color, step))
 
-internal fun homeLane(color: Int, step: Int) = quadrant((1 + step).toFloat(), 7f, color)
+/** Where finished planes rest, on the colour's arrowhead in the middle. */
+internal fun finishSlot(color: Int, id: Int) = FlightGeometry.finishSlot(color, id)
 
-/** Where finished planes rest, inside the colour's centre triangle. */
-internal fun finishSlot(color: Int, id: Int) = quadrant(6.05f + (id % 2) * .0f, 6.15f + id * .46f, color)
+internal const val CENTER = FlightGeometry.CENTER
 
-internal const val CENTER = 7f
+/** The point a colour's shortcut crosses: halfway along it, over the opposite colour's lane. */
+internal fun shortcutVia(fromTrack: Int, toTrack: Int) = (flightRoute[fromTrack] + flightRoute[toTrack]) / 2f
 
 internal fun piecePoint(rules: LudoRules, color: Int, piece: LudoPiece): Offset =
     progressPoint(rules, color, piece.progress, piece.id)
@@ -63,7 +53,8 @@ internal fun progressPoint(rules: LudoRules, color: Int, progress: Int, id: Int)
 
 /** Direction a plane faces at a progress value (unit vector), pointing along its route. */
 internal fun progressHeading(rules: LudoRules, color: Int, progress: Int): Offset {
-    if (progress < 0) return quadrant(0f, -1f, color).let { it - quadrant(0f, 0f, color) }
+    // Parked planes face their take-off point.
+    if (progress < 0) return (FlightGeometry.shapeCentre(FlightGeometry.takeOff(color)) - quadrant(2f, 2f, color)).let { it / it.getDistance() }
     val a = progressPoint(rules, color, progress, 0)
     val nextProgress = if (progress + 1 >= rules.finishProgress) progress else progress + 1
     val b = progressPoint(rules, color, nextProgress, 0)
@@ -139,7 +130,7 @@ internal fun flightScript(before: LudoGameState, events: List<LudoEvent>): List<
             is LudoEvent.ShortcutFlight -> {
                 val seat = event.playerIndex
                 val color = colorOf(seat)
-                steps += FlightStep.Flight(lastMover, color, flightRoute[event.fromTrack], homeLane((color + 2) % 4, 2), flightRoute[event.toTrack])
+                steps += FlightStep.Flight(lastMover, color, flightRoute[event.fromTrack], shortcutVia(event.fromTrack, event.toTrack), flightRoute[event.toTrack])
                 lastMover.forEach { progress[it.seat][it.piece] = trackToProgress(seat, event.toTrack) }
             }
             is LudoEvent.Captured -> {

@@ -166,9 +166,10 @@ private fun DrawScope.drawChip(
 
 /** A single chip seen from above. */
 @Composable
-internal fun Chip(denomination: Int, size: Dp, modifier: Modifier = Modifier) {
+internal fun Chip(denomination: Int, size: Dp, modifier: Modifier = Modifier, decorative: Boolean = false) {
     val paint = remember { boardTextPaint() }
-    Canvas(modifier.size(size).semantics { contentDescription = "筹码 $denomination" }) {
+    // A decorative chip sits next to the real figure; reading its face value aloud would contradict it.
+    Canvas(modifier.size(size).then(if (decorative) Modifier else Modifier.semantics { contentDescription = "筹码 $denomination" })) {
         val d = this.size.minDimension * .92f
         drawChip(denomination, Offset(this.size.width / 2, this.size.height / 2 - d * .02f), d, 1f, 0f, paint, true)
     }

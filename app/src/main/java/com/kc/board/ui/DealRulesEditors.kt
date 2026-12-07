@@ -171,9 +171,10 @@ internal fun HoldemRulesEditor(rules: HoldemRules, room: Boolean, onChange: (Hol
     }
 }
 
-/** Whether a folded hand is turned up for the table: never, once the hand is settled, or straight away. */
+/** When a folded hand is turned up for the table: with everyone's once the hand is over, or straight away. */
 @Composable
 private fun FoldRevealChoice(current: FoldReveal, onChange: (FoldReveal) -> Unit) {
-    RuleLabel("弃牌亮牌（弃牌者的牌何时亮给全桌）")
-    ActionChoices(FoldReveal.entries.map { it.title }, current.ordinal, minChoiceWidth = 76.dp) { onChange(FoldReveal.entries[it]) }
+    RuleLabel("亮牌（一手结束后所有人的牌都会亮出）")
+    val choices = listOf(FoldReveal.NEVER, FoldReveal.ON_FOLD)
+    ActionChoices(choices.map { it.title }, if (current == FoldReveal.ON_FOLD) 1 else 0, minChoiceWidth = 76.dp) { onChange(choices[it]) }
 }

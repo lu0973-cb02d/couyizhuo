@@ -145,7 +145,7 @@ internal fun Lobby(
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         TextButton(onClick = {
             val diagnostics = buildString {
-                appendLine("凑一桌 · 附近联机")
+                appendLine("弈叙 · 附近联机")
                 appendLine(state.game.roomTitle + " / " + state.transport.roomLabel + " / " + role)
                 appendLine("房间 " + state.roomCode + " / " + state.phase.name)
                 appendLine("棋手 " + state.members.count { it.connected } + " / " + state.seats + " · 旁观 " + state.spectatorCount)
@@ -153,7 +153,7 @@ internal fun Lobby(
                 if (state.message.isNotBlank()) appendLine(state.message)
             }
             val clipboard = context.getSystemService(ClipboardManager::class.java)
-            clipboard?.setPrimaryClip(ClipData.newPlainText("凑一桌连接信息", diagnostics))
+            clipboard?.setPrimaryClip(ClipData.newPlainText("弈叙连接信息", diagnostics))
             copied = clipboard != null
         }) { Text(if (copied) "已复制连接信息" else "复制连接信息") }
         TextButton(onClick = onLeave) {

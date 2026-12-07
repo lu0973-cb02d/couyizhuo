@@ -31,6 +31,8 @@ enum class ComputerPace(val title: String, private val minMs: Int, private val m
     companion object {
         /** Every deal game's "ready for the next hand" move. */
         private const val NEXT_HAND = "n"
+        /** The local-play preference holding the chosen pace's name. */
+        const val PREF_KEY = "computerPace"
         fun of(name: String?): ComputerPace = entries.firstOrNull { it.name == name } ?: STANDARD
     }
 }

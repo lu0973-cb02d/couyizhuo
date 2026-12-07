@@ -41,7 +41,7 @@ internal fun RoomDiagnostics(state: RoomState, transport: NearbyTransport, hasAd
     }
     var copied by remember(state.phase, transport) { mutableStateOf(false) }
     TextButton(onClick = {
-        val summary = listOf("凑一桌 " + version, "Android API " + Build.VERSION.SDK_INT,
+        val summary = listOf("弈叙 " + version, "Android API " + Build.VERSION.SDK_INT,
             "传输 " + transport.name, "状态 " + state.phase.name, "直连地址 " + if (hasAddress) "就绪" else "未获取",
             "棋手 " + state.members.count { it.connected }, "观众 " + state.spectatorCount,
             "已同步步数 " + state.revision)

@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.dp
 import com.kc.board.shared.games.ludo.*
 
 internal val flightInk =
@@ -174,84 +175,104 @@ internal fun FlightBoard(
             Modifier.fillMaxSize().pointerInput(placed, legal, enabled, settled, ghostAt, state.currentPlayerIndex) {
                 detectTapGestures { tap ->
                     if (!enabled || !settled) return@detectTapGestures
-                    val u = size.width / 16f
-                    val local = Offset(tap.x / u - 1, tap.y / u - 1)
-                    if (ghostAt != null && (ghostAt - local).getDistance() < .7f) { tapDestination(); return@detectTapGestures }
+                    val u = FlightGeometry.unit(size.width.toFloat())
+                    val local = FlightGeometry.fromPx(tap, u)
+                    // Never smaller than a 40dp touch target, however small the board is drawn.
+                    val reach = maxOf(.85f, 20.dp.toPx() / u)
+                    if (ghostAt != null && (ghostAt - local).getDistance() < reach * .82f) { tapDestination(); return@detectTapGestures }
                     val best = placed
                         .filter { it.key.seat == state.currentPlayerIndex && it.key.piece in legal }
                         .minByOrNull { (it.at - local).getDistance() }
-                    if (best != null && (best.at - local).getDistance() < .85f) tapPlane(best.key.piece)
+                    if (best != null && (best.at - local).getDistance() < reach) tapPlane(best.key.piece)
                 }
             }
         ) {
-            val u = size.width / 16f
-            fun pt(p: Offset) = Offset((p.x + 1) * u, (p.y + 1) * u)
+            val u = FlightGeometry.unit(size.width)
+            fun pt(p: Offset) = FlightGeometry.toPx(p, u)
             val plane = planePath(u)
 
             drawRect(Brush.radialGradient(listOf(Color(0xFFFBF3DF), Color(0xFFEBDDBD)), center = Offset(size.width * .5f, size.height * .45f), radius = size.width * .75f))
+            // The field inside the loop is a shade lighter.
+            drawRoundRect(Color(0xFFFCF7EC), pt(Offset(2f, 2f)), Size(13f * u, 13f * u), CornerRadius(.3f * u))
+            fun shape(points: List<Offset>) = Path().apply {
+                points.forEachIndexed { k, p -> pt(p).let { if (k == 0) moveTo(it.x, it.y) else lineTo(it.x, it.y) } }
+                close()
+            }
+            val gap = Stroke(.08f * u, join = androidx.compose.ui.graphics.StrokeJoin.Round)
+            val ground = Color(0xFFF6EEDB)
+            val spot = FlightGeometry.SPOT_RADIUS * u
 
-            // Hangars
-            for (c in 0..3) {
-                val a = pt(quadrant(-.45f, -.45f, c)); val b = pt(quadrant(5.35f, 5.35f, c))
-                val top = Offset(minOf(a.x, b.x), minOf(a.y, b.y))
-                val extent = Size(kotlin.math.abs(a.x - b.x), kotlin.math.abs(a.y - b.y))
-                val active = c in activeColors
-                val turn = c == turnColor && active
-                drawRoundRect(if (active) flightTint[c].copy(alpha = .88f) else idleHangar.copy(alpha = .75f), top, extent, CornerRadius(.7f * u))
-                if (turn) {
-                    drawRoundRect(flightInk[c], top, extent, CornerRadius(.7f * u), style = Stroke(.13f * u))
-                    val g = .12f * u + .1f * u * pulse
-                    drawRoundRect(flightInk[c].copy(alpha = .28f + .2f * pulse), top - Offset(g, g), Size(extent.width + 2 * g, extent.height + 2 * g), CornerRadius(.85f * u), style = Stroke(.05f * u))
+            // Shortcuts: dashed lines from inner corner to inner corner, under the squares; arrowheads go on top later.
+            val shortcutHeads = ArrayList<() -> Unit>()
+            for (c in activeColors) {
+                val a = pt(flightRoute[(13 * c + 18) % 52]); val b = pt(flightRoute[(13 * c + 30) % 52])
+                drawLine(flightInk[c].copy(alpha = .75f), a, b, .1f * u, StrokeCap.Round, PathEffect.dashPathEffect(floatArrayOf(.26f * u, .16f * u)))
+                val d = (b - a) / (b - a).getDistance()
+                val tip = b - d * (1.05f * u)
+                val side = Offset(-d.y, d.x)
+                shortcutHeads += {
+                    drawPath(Path().apply {
+                        (tip + d * (.32f * u)).let { moveTo(it.x, it.y) }
+                        (tip - d * (.14f * u) + side * (.24f * u)).let { lineTo(it.x, it.y) }
+                        (tip - d * (.14f * u) - side * (.24f * u)).let { lineTo(it.x, it.y) }
+                        close()
+                    }, flightInk[c])
                 }
-                for (id in 0..3) {
-                    val at = pt(hangarSlot(c, id))
-                    drawCircle(ivory.copy(alpha = .78f), .62f * u, at)
-                    drawCircle(if (active) flightInk[c].copy(alpha = .55f) else Color(0xFFB8AD97), .62f * u, at,
-                        style = Stroke(.04f * u, pathEffect = PathEffect.dashPathEffect(floatArrayOf(.1f * u, .08f * u))))
-                }
-                label(if (active) flightNames[c] + "机场" else "空位", pt(quadrant(2.5f, -.02f, c)), .46f * u,
-                    if (active) flightInk[c] else Color(0xFF9A907C), paints, c * 90f)
             }
 
-            // Track squares: colour plus a shape for each colour, so the board reads without colour too.
-            flightRoute.forEachIndexed { i, loc ->
+            // Hangars and take-off points
+            for (c in 0..3) {
+                val room = FlightGeometry.hangarRect(c)
+                val top = pt(room.topLeft)
+                val extent = Size(room.width * u, room.height * u)
+                val active = c in activeColors
+                val turn = c == turnColor && active
+                drawRoundRect(if (active) flightTint[c] else idleHangar.copy(alpha = .75f), top, extent, CornerRadius(.5f * u))
+                drawRoundRect(if (active) flightInk[c].copy(alpha = .45f) else Color(0xFFCFC5B1), top, extent, CornerRadius(.5f * u), style = Stroke(.06f * u))
+                if (turn) {
+                    drawRoundRect(flightInk[c], top, extent, CornerRadius(.5f * u), style = Stroke(.13f * u))
+                    val g = .12f * u + .1f * u * pulse
+                    drawRoundRect(flightInk[c].copy(alpha = .28f + .2f * pulse), top - Offset(g, g), Size(extent.width + 2 * g, extent.height + 2 * g), CornerRadius(.65f * u), style = Stroke(.05f * u))
+                }
+                for (id in 0..3) drawCircle(ivory.copy(alpha = if (active) .9f else .6f), FlightGeometry.SLOT_RADIUS * u, pt(hangarSlot(c, id)))
+                val launch = FlightGeometry.takeOff(c)
+                val ink = if (active) flightInk[c] else Color(0xFFB8AD97)
+                drawPath(shape(launch), ivory)
+                drawPath(shape(launch), ink, style = Stroke(.05f * u, pathEffect = PathEffect.dashPathEffect(floatArrayOf(.1f * u, .08f * u))))
+                val at = pt(FlightGeometry.shapeCentre(launch))
+                translate(at.x, at.y) { rotate(headingDegrees(flightRoute[13 * c] - FlightGeometry.shapeCentre(launch)), Offset.Zero) { scale(.62f, .62f, Offset.Zero) { drawPath(plane, ink.copy(alpha = .8f)) } } }
+            }
+
+            // Track: the colours repeat every four squares; a faint shape keeps them apart without colour.
+            for (i in 0 until 52) {
                 val c = (i + 2) % 4
-                val center = pt(loc)
-                val side = .9f * u
-                drawRoundRect(flightTint[c], center - Offset(side / 2, side / 2), Size(side, side), CornerRadius(.2f * u))
-                drawRoundRect(flightInk[c].copy(alpha = .5f), center - Offset(side / 2, side / 2), Size(side, side), CornerRadius(.2f * u), style = Stroke(.035f * u))
+                val outline = shape(FlightGeometry.trackShape(i))
+                drawPath(outline, flightInk[c])
+                drawPath(outline, ground, style = gap)
+                val center = pt(flightRoute[i])
+                drawCircle(ivory, spot, center)
                 when {
-                    i % 13 == 0 -> {
-                        val next = flightRoute[(i + 1) % 52]
-                        rotate(headingDegrees(next - loc), center) {
-                            drawPath(Path().apply {
-                                moveTo(center.x, center.y - .28f * u); lineTo(center.x + .2f * u, center.y + .12f * u)
-                                lineTo(center.x, center.y + .04f * u); lineTo(center.x - .2f * u, center.y + .12f * u); close()
-                            }, flightInk[i / 13])
-                        }
+                    // A colour's first square carries its arrow; its shortcut square a small plane.
+                    i % 13 == 0 -> rotate(headingDegrees(flightRoute[(i + 1) % 52] - flightRoute[i]), center) {
+                        drawPath(Path().apply {
+                            moveTo(center.x, center.y - .24f * u); lineTo(center.x + .18f * u, center.y + .12f * u)
+                            lineTo(center.x, center.y + .04f * u); lineTo(center.x - .18f * u, center.y + .12f * u); close()
+                        }, flightInk[i / 13])
                     }
-                    (i + 52 - 18) % 13 == 0 -> translate(center.x, center.y) { rotate(headingDegrees(flightRoute[(i + 1) % 52] - loc), Offset.Zero) { scale(.6f, .6f, Offset.Zero) { drawPath(plane, flightInk[c]) } } }
+                    (i + 52 - 18) % 13 == 0 -> translate(center.x, center.y) { rotate(headingDegrees(flightRoute[(i + 12) % 52] - flightRoute[i]), Offset.Zero) { scale(.5f, .5f, Offset.Zero) { drawPath(plane, flightInk[c]) } } }
                     else -> drawSymbol(c, center, u)
                 }
             }
-            // Home lanes deepen toward the centre.
-            for (c in 0..3) for (step in 0 until 5) {
-                val center = pt(homeLane(c, step))
-                drawRoundRect(flightInk[c].copy(alpha = .32f + step * .1f), center - Offset(.45f * u, .45f * u), Size(.9f * u, .9f * u), CornerRadius(.2f * u))
-                drawCircle(ivory, .08f * u, center)
-            }
-            // Flight lanes
-            for (c in activeColors) {
-                val start = 13 * c
-                val from = pt(flightRoute[(start + 18) % 52]); val to = pt(flightRoute[(start + 30) % 52]); val via = pt(homeLane((c + 2) % 4, 2))
-                drawPath(Path().apply { moveTo(from.x, from.y); lineTo(via.x, via.y); lineTo(to.x, to.y) }, flightInk[c].copy(alpha = .5f),
-                    style = Stroke(.07f * u, pathEffect = PathEffect.dashPathEffect(floatArrayOf(.16f * u, .14f * u))))
-            }
-            // Centre
+            // Home lanes, each ending in an arrowhead; the four arrowheads meet in the middle.
             val mid = pt(Offset(CENTER, CENTER))
             for (c in 0..3) {
-                val a = pt(quadrant(5.55f, 5.55f, c)); val b = pt(quadrant(5.55f, 8.45f, c))
-                drawPath(Path().apply { moveTo(a.x, a.y); lineTo(b.x, b.y); lineTo(mid.x, mid.y); close() }, flightInk[c].copy(alpha = .82f))
+                for (step in 0 until 5) {
+                    val cell = shape(FlightGeometry.laneShape(c, step))
+                    drawPath(cell, flightInk[c])
+                    drawPath(cell, ground.copy(alpha = .55f), style = Stroke(.04f * u))
+                    drawCircle(ivory, spot, pt(homeLane(c, step)))
+                }
+                drawPath(shape(FlightGeometry.arrowHead(c)), flightInk[c])
             }
             if (motion.burstColor >= 0) {
                 val r = (.8f + 2.6f * motion.burst) * u
@@ -262,9 +283,8 @@ internal fun FlightBoard(
                     drawCircle(flightInk[motion.burstColor].copy(alpha = 1 - motion.burst), .12f * u, mid + d * r * .8f)
                 }
             }
-            drawCircle(ivory, .8f * u, mid)
-            drawCircle(Color(0xFFE7BD75), .8f * u, mid, style = Stroke(.08f * u))
-            label("终点", mid, .5f * u, Color(0xFF3B3A33), paints)
+            drawCircle(ivory, .2f * u, mid)
+            shortcutHeads.forEach { it() }
 
             // Preview of the chosen plane's move. Labels are drawn last so planes never cover them.
             val labels = ArrayList<() -> Unit>()
@@ -272,8 +292,8 @@ internal fun FlightBoard(
                 when (step) {
                     is FlightStep.Hops -> step.points.forEachIndexed { n, p ->
                         val center = pt(p)
-                        drawRoundRect(Color(0xFFFFF6D6), center - Offset(.45f * u, .45f * u), Size(.9f * u, .9f * u), CornerRadius(.2f * u))
-                        drawRoundRect(flightInk[step.color], center - Offset(.45f * u, .45f * u), Size(.9f * u, .9f * u), CornerRadius(.2f * u), style = Stroke(.09f * u))
+                        drawCircle(Color(0xFFFFF6D6), spot * 1.25f, center)
+                        drawCircle(flightInk[step.color], spot * 1.25f, center, style = Stroke(.09f * u))
                         label(if (step.progresses.singleOrNull() == 0 && step.points.size == 1) "起" else "${n + 1}", center, .42f * u, flightInk[step.color], paints)
                     }
                     is FlightStep.Jump -> {
@@ -294,7 +314,7 @@ internal fun FlightBoard(
                         drawCircle(Color(0xFFB8392A), .56f * u, center, style = Stroke(.09f * u))
                         labels += { pill("撞", center + Offset(.55f * u, -.55f * u), u * .8f, Color(0xFFB8392A), paints) }
                     }
-                    is FlightStep.Finish -> labels += { pill("到达", mid + Offset(0f, -1.1f * u), u, flightInk[step.color], paints) }
+                    is FlightStep.Finish -> labels += { pill("到达", mid + Offset(0f, -1.4f * u), u, flightInk[step.color], paints) }
                     is FlightStep.Roll -> Unit
                 }
             }
@@ -365,7 +385,7 @@ internal fun towardCentre(a: Offset, b: Offset, centre: Offset, bend: Float): Of
 }
 
 private fun DrawScope.drawSymbol(color: Int, center: Offset, u: Float) {
-    val tint = flightInk[color].copy(alpha = .72f)
+    val tint = flightInk[color].copy(alpha = .45f)
     val r = .13f * u
     when (color) {
         0 -> drawPath(Path().apply { moveTo(center.x, center.y - r); lineTo(center.x + r, center.y); lineTo(center.x, center.y + r); lineTo(center.x - r, center.y); close() }, tint)

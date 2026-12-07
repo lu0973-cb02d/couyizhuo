@@ -169,7 +169,9 @@ internal fun SettingsPage(
     val prefs = remember { studioPrefs(context) }
     var sound by remember { mutableStateOf(prefs.getBoolean("sound", true)) }
     var haptic by remember { mutableStateOf(prefs.getBoolean("haptics", true)) }
+    var voice by remember { mutableStateOf(prefs.getBoolean("voice", true)) }
     var aiDefault by remember { mutableIntStateOf(prefs.getInt("aiDefault", 1).coerceIn(0, 2)) }
+    var pace by remember { mutableStateOf(com.kc.board.net.ComputerPace.of(prefs.getString(com.kc.board.net.ComputerPace.PREF_KEY, null))) }
     val p = KBoardColors
     Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
         StudioHeader("设置", onBack)
@@ -201,6 +203,11 @@ internal fun SettingsPage(
                     }
                     VolumeRow()
                     HorizontalDivider(color = p.divider)
+                    ToggleRow("象棋吃子、将军音效", voice) {
+                        voice = it
+                        prefs.edit().putBoolean("voice", it).apply()
+                    }
+                    HorizontalDivider(color = p.divider)
                     ToggleRow("按键震动", haptic) {
                         haptic = it
                         prefs.edit().putBoolean("haptics", it).apply()
@@ -212,6 +219,11 @@ internal fun SettingsPage(
                     ActionChoices(listOf("入门", "标准", "进阶"), aiDefault) { choice ->
                         aiDefault = choice
                         prefs.edit().putInt("aiDefault", choice).apply()
+                    }
+                    Text("人机速度（电脑每步思考的快慢）", Modifier.padding(top = 12.dp, bottom = 8.dp), color = p.ink, fontSize = 15.sp)
+                    ActionChoices(com.kc.board.net.ComputerPace.entries.map { it.title }, pace.ordinal) { choice ->
+                        pace = com.kc.board.net.ComputerPace.entries[choice]
+                        prefs.edit().putString(com.kc.board.net.ComputerPace.PREF_KEY, pace.name).apply()
                     }
                     Spacer(Modifier.height(12.dp))
                     HorizontalDivider(color = p.divider)
@@ -235,7 +247,7 @@ internal fun SettingsPage(
                     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(com.kc.board.shared.BuildInfo.appName, color = p.ink, fontSize = 15.sp)
-                            Text("Fill the Table · MIT 开源", color = p.mutedInk, fontSize = 12.sp)
+                            Text("Yixu · MIT 开源", color = p.mutedInk, fontSize = 12.sp)
                         }
                         Text("版本 " + com.kc.board.shared.BuildInfo.versionName, color = p.mutedInk, fontSize = 13.sp)
                     }
@@ -429,7 +441,7 @@ internal fun RuleSections(game: TableGame) {
                     "跟注、加注、弃牌" to "按座位顺序依次行动：跟注按当前注下注；加注把当前注提高到更高一档（不超过封顶）；弃牌放弃本手，已下的筹码留在底池。",
                     "比牌" to "到开桌设定的轮次后，可以付一次跟注额，与任意一位仍在局中的对手比牌，输的一方出局；点数完全相同时发起者输。比牌双方能看到对方的牌，其他人看不到。筹码不够跟注时，可以用剩余筹码直接比牌。",
                     "开牌与结算" to "达到最多轮数后，仍在局中的人强制开牌，牌最大者赢得底池（并列时平分）。每手输赢自动记入计分器；筹码是虚拟计分，不能充值或兑换，不足底注时可在计分器里补充。",
-                    "弃牌亮牌" to "开桌时选择：弃牌不亮（默认）；结算时亮——本手结束后，弃牌者的牌对全桌亮出；弃牌即亮——弃牌的同时亮出。亮出的牌只供查看，不影响输赢。",
+                    "亮牌" to "一手结束后（摊牌或其他人都弃牌），桌上所有人的牌都会亮出，包括弃牌的人，停留到下一局开始；自己弃牌后仍能看到自己的牌。开桌时还可选“弃牌即亮”：弃牌的同时就亮给全桌。亮出的牌只供查看，不影响输赢。",
                 )
             TableGame.DOUDIZHU ->
                 listOf(
@@ -451,7 +463,7 @@ internal fun RuleSections(game: TableGame) {
                     "牌型大小" to "皇家同花顺 > 同花顺 > 四条 > 葫芦 > 同花 > 顺子 > 三条 > 两对 > 一对 > 高牌。A 可作 A2345 最小顺子。同牌型依次比较五张牌的点数，完全相同则平分。",
                     "全下与边池" to "筹码不足跟注时可以全下，只能赢取自己投入份额对应的主池，多出的部分组成边池，由其余玩家争夺。",
                     "筹码与计分" to "筹码是桌面上的虚拟计分，不能充值或兑换。每手结束自动记入计分器；筹码不足大盲注时本手旁观，可在计分器里补充筹码（会留下记录）。",
-                    "弃牌亮牌" to "开桌时选择：弃牌不亮（默认）；结算时亮——本手结束后，弃牌者的牌对全桌亮出；弃牌即亮——弃牌的同时亮出。亮出的牌只供查看，不影响输赢。",
+                    "亮牌" to "一手结束后（摊牌或其他人都弃牌），桌上所有人的牌都会亮出，包括弃牌的人，停留到下一局开始；自己弃牌后仍能看到自己的牌。开桌时还可选“弃牌即亮”：弃牌的同时就亮给全桌。亮出的牌只供查看，不影响输赢。",
                 )
             else -> emptyList()
         }

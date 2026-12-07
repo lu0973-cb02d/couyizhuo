@@ -75,7 +75,7 @@ class DeviceChecks : Instrumentation() {
     private fun launcherIcon() {
         val manager = targetContext.packageManager
         val info = targetContext.applicationInfo
-        check(info.loadLabel(manager).toString() == "凑一桌")
+        check(info.loadLabel(manager).toString() == "弈叙")
         val drawable = manager.getApplicationIcon(info)
         for (size in listOf(36, 96)) {
             val frame = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)

@@ -48,6 +48,10 @@ internal val StudioCue.sample: Int get() = when (this) {
     StudioCue.SCAN_INVALID -> R.raw.scan_invalid
     StudioCue.READY_TOGGLED -> R.raw.ready_toggled
     StudioCue.ROLL_DICE -> R.raw.dice_tap
+    StudioCue.CALL_CAPTURE -> R.raw.call_capture
+    StudioCue.CALL_CHECK -> R.raw.call_check
+    StudioCue.CALL_MATE -> R.raw.call_mate
+    StudioCue.CALL_STALEMATE -> R.raw.call_stalemate
 }
 
 private class AndroidStudioSound(

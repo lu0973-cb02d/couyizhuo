@@ -121,6 +121,7 @@ private fun ZjSeat(
     val active = view.active == seat.seat
     val out = seat.folded || seat.lost
     val settledNet = view.lastResults.getOrNull(seat.seat)?.takeIf { view.phase == ZhajinhuaPhase.SETTLED && seat.inHand }
+    val betting = view.phase != ZhajinhuaPhase.SETTLED
     FeltSeatFrame(active, modifier, winner = (settledNet ?: 0) > 0) {
         FeltSeatHeader(name + if (computer && !name.startsWith("电脑")) " · 电脑" else "", "${seat.balance}", out = out)
         // Status on the left, the three cards on the right: keeps each opponent to three short lines.
@@ -135,6 +136,8 @@ private fun ZjSeat(
                     view.phase == ZhajinhuaPhase.SETTLED && net != null && seat.inHand ->
                         Text(signedPoints(net) + if (showReady && seat.ready) " ✓" else "", color = netColor(net),
                             fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    // The stake and last action get their own bright badge below the cards.
+                    betting && seat.inHand && !out -> Unit
                     seat.inHand && seat.stake > 0 -> Text("已下 ${seat.stake}", color = FeltInk.Muted, fontSize = 10.sp, maxLines = 1)
                     showReady && view.phase == ZhajinhuaPhase.SETTLED && seat.ready -> Text("已准备", color = FeltInk.Muted, fontSize = 10.sp)
                 }
@@ -146,7 +149,28 @@ private fun ZjSeat(
                 CardRow(shown ?: List(3) { null }, Modifier.width(cardWidth * 2f).outOfPlay(out), cardWidth = cardWidth, overlap = .5f, faceUp = shown != null)
         }
         seat.handName?.let { FeltTag(it, gold = view.winner == seat.seat, muted = out, small = true) }
+        if (betting && seat.inHand && !out) FeltBetBadge(seat.stake, zjLastAction(view, seat.seat), amountLabel = "已下")
     }
+}
+
+/**
+ * A seat's latest betting action this hand, read from the public log ("2 号位 跟注 20" and so on), in the engine's
+ * wording ([shortBetAction] shortens it). Null before the seat has acted. Reading the log keeps the wire format as it is.
+ */
+internal fun zjLastAction(view: ZhajinhuaView, seat: Int): String? {
+    val prefix = "${seat + 1} 号位 "
+    for (line in view.log.asReversed()) {
+        if (line.contains("手开始")) return null
+        if (!line.startsWith(prefix)) continue
+        val act = line.removePrefix(prefix)
+        return when {
+            act.contains("比牌") -> "比牌"
+            act.startsWith("加注到 ") -> "加注到 " + act.removePrefix("加注到 ").substringBefore("（").trim()
+            act.startsWith("跟注 ") || act == "看牌" || act == "弃牌" -> act
+            else -> continue   // 准备好了 and the like
+        }
+    }
+    return null
 }
 
 @Composable
@@ -201,7 +225,9 @@ private fun ZjMySeat(view: ZhajinhuaView, seat: ZhajinhuaSeatView, name: String,
                     seat.handName?.let { FeltTag(it, gold = won, muted = out) }
                     if (toppedUp && view.phase == ZhajinhuaPhase.SETTLED) FeltTag("已补码")
                 }
-                if (seat.inHand && seat.stake > 0)
+                if (seat.inHand && !out && view.phase != ZhajinhuaPhase.SETTLED)
+                    FeltBetBadge(seat.stake, zjLastAction(view, seat.seat), large = true, amountLabel = "已下")
+                else if (seat.inHand && seat.stake > 0)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         ChipStack(seat.stake, chipSize = 18.dp)
                         Text("已下 ${seat.stake}", color = FeltInk.Muted, fontSize = 11.sp)

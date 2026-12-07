@@ -4,7 +4,7 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
-    <application android:label="凑一桌联机测试对端" android:debuggable="true"
+    <application android:label="弈叙联机测试对端" android:debuggable="true"
                  android:testOnly="true" android:allowBackup="false" />
     <instrumentation android:name="com.kc.board.net.LanPeerCheck"
                      android:targetPackage="com.kc.board.qa.peer" />

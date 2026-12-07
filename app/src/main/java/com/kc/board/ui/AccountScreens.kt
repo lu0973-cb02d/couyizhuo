@@ -160,7 +160,7 @@ internal fun ServerSheet(onDismiss: () -> Unit, onSaved: () -> Unit = onDismiss)
         onConfirm = ::save,
         confirmEnabled = !busy,
     ) {
-        SheetNote("互联网联机是可选功能，需要你或朋友自己部署的凑一桌服务器（见源码 server/deploy）。不设置也不影响人机、同桌、蓝牙和局域网联机。")
+        SheetNote("互联网联机是可选功能，需要你或朋友自己部署的弈叙服务器（见源码 server/deploy）。不设置也不影响人机、同桌、蓝牙和局域网联机。")
         BusyBar(busy)
         AccountField(
             address, { address = it; result = null }, "服务器地址", error = addressErr,

@@ -31,6 +31,14 @@ class ComputerPaceTest {
         assertEquals(ComputerPace.SLOW, ComputerPace.of("SLOW"))
     }
 
+    @Test fun localPrefRoundTripsAndDefaultsToStandard() {
+        for (pace in ComputerPace.entries) assertEquals(pace, ComputerPace.of(pace.name))
+        assertEquals(ComputerPace.STANDARD, ComputerPace.of("garbage"))
+        assertEquals("computerPace", ComputerPace.PREF_KEY)
+        // The standard pace never feels instant: even a quick next-hand move waits at least 750 ms.
+        assertTrue(List(100) { ComputerPace.STANDARD.delayFor(TableGame.HOLDEM, "n", Random(it)) }.all { it >= 750 })
+    }
+
     @Test fun roomComputersWaitTheirPaceBeforeMoving() {
         for (pace in ComputerPace.entries) {
             var clock = 1_000_000L

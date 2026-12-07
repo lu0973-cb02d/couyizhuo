@@ -103,7 +103,7 @@ internal fun ScanRoomInvitationButton(onInvite: (RoomInvite) -> Unit) {
             }
             if (!open || requested != epoch) return@launch
             reading = false
-            if (code != null) accept(code) else invalid("未识别到凑一桌房间码，请选择包含完整二维码的图片。")
+            if (code != null) accept(code) else invalid("未识别到弈叙房间码，请选择包含完整二维码的图片。")
         }
     }
     OutlinedButton(onClick = {
@@ -126,7 +126,7 @@ internal fun ScanRoomInvitationButton(onInvite: (RoomInvite) -> Unit) {
                         onInvalid = {
                             if (!liveInvalidReported) {
                                 liveInvalidReported = true
-                                invalid("这不是凑一桌的棋桌邀请，请扫描房间中的二维码。")
+                                invalid("这不是弈叙的棋桌邀请，请扫描房间中的二维码。")
                             }
                         },
                         onError = { live = false; message = "相机暂时不可用，可以从相册选取二维码。" })

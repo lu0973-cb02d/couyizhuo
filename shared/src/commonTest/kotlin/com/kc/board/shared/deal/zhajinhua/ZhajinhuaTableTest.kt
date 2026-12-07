@@ -262,7 +262,7 @@ class ZhajinhuaTableTest {
         assertFalse(v1.seats[2].lost)
         assertEquals(cards("AS AH AD"), v1.seats[2].cards)
         assertEquals("豹子", v1.seats[2].handName)
-        assertNull(v1.seats[1].cards) // 自己没看牌也没有开牌
+        assertEquals(cards("KS KH 2C"), v1.seats[1].cards) // 比牌输了：自己看得到自己的牌
         val v2 = t.v(2)
         assertEquals(cards("KS KH 2C"), v2.seats[1].cards)
         assertEquals("对子", v2.seats[1].handName)
@@ -297,7 +297,7 @@ class ZhajinhuaTableTest {
         assertEquals(listOf(30, -30), v.lastResults)
         assertTrue(v.seats[1].lost)
         assertEquals(cards("AS KD 5C"), v.seats[0].cards)
-        assertTrue(t.v().seats.all { it.cards == null })
+        assertTrue(t.v().seats.all { it.cards != null })   // 结束后所有人亮牌
         assertEquals(1000 + 30, t.balance(0))
     }
 
@@ -387,7 +387,7 @@ class ZhajinhuaTableTest {
         assertTrue(assertNotNull(t.takeSettlement()).summary.contains("平分"))
     }
 
-    @Test fun lastStandingWinsAndStaysHidden() {
+    @Test fun lastStandingWinsAndEveryoneIsShown() {
         val t = table()
         t.ok(1, "f")
         t.ok(2, "f")
@@ -398,7 +398,7 @@ class ZhajinhuaTableTest {
         assertEquals(0, v.lastResults.sum())
         assertEquals(-1, v.active)
         assertTrue(v.seats[1].folded)
-        for (viewer in -1..2) assertTrue(t.v(viewer).seats.all { it.cards == null }, "viewer $viewer")
+        for (viewer in -1..2) assertTrue(t.v(viewer).seats.all { it.cards != null }, "viewer $viewer")
         assertEquals(1020, t.balance(0))
         val s = assertNotNull(t.takeSettlement())
         assertEquals(1, s.hand)
@@ -641,7 +641,7 @@ class ZhajinhuaTableTest {
                     continue
                 }
                 if (v.phase == ZhajinhuaPhase.BETTING) {
-                    if (s.seat == viewer) assertTrue(s.seen, "own cards need a look")
+                    if (s.seat == viewer) assertTrue(s.seen || s.folded || s.lost, "own cards need a look or the seat is out")
                     else assertTrue(v.seats[viewer].lost || s.lost, "cards of seat ${s.seat} leaked to $viewer")
                 }
             }
@@ -721,10 +721,30 @@ class ZhajinhuaTableTest {
             assertNull(t.v().seats[0].cards)
             t.finishByFolding()
             assertEquals(ZhajinhuaPhase.SETTLED, t.v().phase)
-            val settled = t.v().seats[1].cards
-            if (mode == FoldReveal.NEVER) assertNull(settled) else assertEquals(cards("KS KH 2C"), settled, "$mode settled")
+            // 结束后无论规则如何，所有人的牌都亮出
+            assertEquals(cards("KS KH 2C"), t.v().seats[1].cards, "$mode settled")
+            assertTrue(t.v().seats.all { it.cards != null }, "$mode everyone shown")
             assertEquals(mode, ZhajinhuaViewCodec.decode(t.view(2))?.rules?.foldReveal)
         }
+    }
+
+    @Test fun settledHandShowsEveryoneUntilNextHandAndFoldedSeesOwnMidHand() {
+        val t = table()
+        t.ok(1, "f")
+        // 进行中：弃牌者（即使没看牌）能看到自己的牌，看不到别人的；其他人看不到弃牌者的牌
+        val mine = t.v(1)
+        assertEquals(cards("KS KH 2C"), mine.seats[1].cards)
+        assertNull(mine.seats[0].cards); assertNull(mine.seats[2].cards)
+        assertNull(t.v(0).seats[1].cards); assertNull(t.v().seats[1].cards)
+        t.finishByFolding()
+        assertEquals(ZhajinhuaPhase.SETTLED, t.v().phase)
+        for (viewer in -1..2) assertEquals(
+            listOf(cards("7S 4H 2D"), cards("KS KH 2C"), cards("AS AH AD")), t.v(viewer).seats.map { it.cards }, "viewer $viewer")
+        // 点「下一局」之后重新暗牌
+        t.allNext()
+        assertEquals(ZhajinhuaPhase.BETTING, t.v().phase)
+        assertTrue(t.v().seats.all { it.cards == null })
+        assertTrue(t.v(0).seats.filter { it.seat != 0 }.all { it.cards == null })
     }
 
     @Test fun foldRevealRulesStayReadableByOlderTables() {

@@ -255,11 +255,16 @@ internal fun StudioSheet(
     destructive: Boolean = false,
     onRules: (() -> Unit)? = null,
     spacing: Dp = 12.dp,
+    steady: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val p = KBoardColors
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val maxHeight = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp * .9f
+    // The tallest body that still fits under the status bar together with the drag handle (48dp) and a
+    // little air: a taller one first lays out under the status bar and then drops back, which shows as a jolt.
+    val screen = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
+    val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val maxHeight = minOf(screen * .9f, screen - statusBar - 72.dp)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = state,
@@ -275,7 +280,10 @@ internal fun StudioSheet(
             withFrameNanos { }
             if (state.targetValue == SheetValue.Expanded && state.currentValue == SheetValue.Expanded) runCatching { state.expand() }
         }
-        Column(Modifier.fillMaxWidth().heightIn(max = maxHeight).onSizeChanged { contentHeight = it.height }) {
+        // [steady] sheets (forms whose rows change with the choices, such as creating a room) keep one height,
+        // so switching between a short and a long form never resizes the sheet under the finger.
+        val body = if (steady) Modifier.height(maxHeight) else Modifier.heightIn(max = maxHeight)
+        Column(Modifier.fillMaxWidth().then(body).onSizeChanged { contentHeight = it.height }) {
             // One height with or without the 查看规则 link, so switching to the rules never resizes the sheet.
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -285,7 +293,7 @@ internal fun StudioSheet(
                 )
                 if (onRules != null) SheetLink("查看规则", onRules)
             }
-            EdgedScrollColumn(Modifier.weight(1f, fill = false).padding(horizontal = 20.dp), spacing) { content() }
+            EdgedScrollColumn(Modifier.weight(1f, fill = steady).padding(horizontal = 20.dp), spacing) { content() }
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),

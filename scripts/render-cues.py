@@ -159,6 +159,83 @@ def dice():
     return list(low_pass(signal, 5200))
 
 
+def membrane(count, hz, drop, settle, decay, seed, slap=.5):
+    # A struck drum head: the pitch falls from the impact tension to its resting tone; the stick adds a short slap.
+    signal = []
+    phase = 0.0
+    slap_noise = band_noise(count, 1600, .8, seed)
+    for i, noise in enumerate(slap_noise):
+        t = i / RATE
+        phase += TAU * hz * (1 + drop * math.exp(-t / settle)) / RATE
+        body = math.sin(phase) + .35 * math.sin(1.59 * phase) * math.exp(-t / (decay * .4))
+        stick = slap * noise * math.exp(-t / .006)
+        signal.append(ease(t / .0008) * (body * math.exp(-t / decay) + stick))
+    return signal
+
+
+def gong(count, hz, decay, bloom, seed):
+    # Inharmonic partials; the upper ones swell after the strike, which is what makes a gong shimmer.
+    rng = random.Random(seed)
+    partials = [(1.0, 1.0, 1.0), (1.47, .55, .8), (2.09, .42, .55), (2.56, .30, .45),
+                (3.17, .22, .35), (4.24, .14, .25), (5.40, .09, .18)]
+    partials = [(r * rng.uniform(.995, 1.005), g, d, rng.uniform(0, TAU)) for r, g, d in partials]
+    signal = []
+    for i in range(count):
+        t = i / RATE
+        glide = 1 - .018 * (1 - math.exp(-t / .25))
+        x = 0.0
+        for k, (ratio, gain, life, offset) in enumerate(partials):
+            swell = 1 if k < 2 else 1 - math.exp(-t / bloom) * .85
+            x += gain * swell * math.sin(TAU * hz * ratio * glide * t + offset) * math.exp(-t / (decay * life))
+        signal.append(ease(t / .003) * x)
+    return signal
+
+
+def cymbal(count, decay, seed):
+    return [x * math.exp(-i / RATE / decay) for i, x in enumerate(band_noise(count, 5200, .55, seed))]
+
+
+def mix(ms, *layers):
+    signal = [0.0] * frames(ms)
+    for offset, gain, layer in layers:
+        start = frames(offset)
+        for i, x in enumerate(layer[:len(signal) - start]):
+            signal[start + i] += gain * x
+    # Long natural tails are eased out over the last 120 ms rather than cut.
+    tail = frames(120)
+    for i in range(tail):
+        signal[-1 - i] *= ease(i / tail)
+    return signal
+
+
+def call_capture():
+    # 吃: a piece slammed down on the board, a wooden clack over a low thud.
+    n = frames(420)
+    wood = [sum(g * tone(hz, i / RATE) * math.exp(-i / RATE / d) for hz, g, d in ((820, 1, .028), (1270, .55, .018), (2140, .3, .010)))
+            for i in range(n)]
+    return mix(420, (0, .9, wood), (0, 1.0, membrane(n, 118, .6, .012, .075, 41, slap=.9)))
+
+
+def call_check():
+    # 将军: two war-drum strokes and a cymbal clash.
+    n = frames(1000)
+    return mix(1000, (0, 1.0, membrane(n, 82, .9, .018, .22, 51)), (150, 1.1, membrane(n, 78, .9, .018, .30, 52)),
+               (150, .55, cymbal(n, .32, 53)))
+
+
+def call_mate():
+    # 绝杀: a drum stroke and a big gong.
+    n = frames(1100)
+    return mix(1100, (0, 1.0, membrane(n, 74, 1.0, .02, .28, 61)), (70, .9, gong(n, 196, .9, .12, 62)),
+               (70, .25, cymbal(n, .5, 63)))
+
+
+def call_stalemate():
+    # 困毙: a soft, damped gong; the game stops rather than ends in triumph.
+    n = frames(1100)
+    return mix(1100, (0, .6, membrane(n, 66, .4, .03, .18, 71, slap=.15)), (40, 1.0, list(low_pass(gong(n, 147, .45, .3, 72), 1800))))
+
+
 def cues():
     yield 'stone_tap', 120, stone()
     yield 'stone_opponent', 120, stone(opponent=True)
@@ -179,6 +256,10 @@ def cues():
     yield 'scan_invalid', 200, phrase(200, [(0, 494, .90), (90, 392, 1)], brightness=.15)
     yield 'ready_toggled', 90, phrase(90, [(0, 525, 1)], decay=.027, brightness=.17)
     yield 'dice_tap', 220, dice()
+    yield 'call_capture', 420, call_capture()
+    yield 'call_check', 1000, call_check()
+    yield 'call_mate', 1100, call_mate()
+    yield 'call_stalemate', 1100, call_stalemate()
 
 
 def encode(name, ms, signal):

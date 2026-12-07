@@ -257,7 +257,7 @@ class PartyController internal constructor(context: Context) {
         main.postDelayed({
             if (id == generation && waitingForDiscovery) {
                 reset(keepTarget = true)
-                state = state.copy(phase = PartyPhase.DISCONNECTED, message = "附近没有找到原账本，请确认房主还开着凑一桌")
+                state = state.copy(phase = PartyPhase.DISCONNECTED, message = "附近没有找到原账本，请确认房主还开着弈叙")
             }
         }, 20_000)
     }
@@ -412,7 +412,7 @@ class PartyController internal constructor(context: Context) {
             val hello = text.split('\n', limit = 3)
             val claimed = hello.getOrNull(1)?.toLongOrNull()
             if (hello.size != 3 || hello[0] != "hello" || claimed == null || claimed <= 0 || claimed == memberId) {
-                link.send(bytes(PartyTable.closed("请把凑一桌更新到最新版本后再加入")))
+                link.send(bytes(PartyTable.closed("请把弈叙更新到最新版本后再加入")))
                 guests.remove(link); link.closeGracefully()
                 return
             }

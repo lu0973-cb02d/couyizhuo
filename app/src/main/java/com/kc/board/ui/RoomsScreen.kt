@@ -421,7 +421,7 @@ fun RoomsScreen(onBack: () -> Unit) {
                     Lobby(
                         state, controller, onOpen = { boardVisible = true },
                         copiedCode = copiedCode,
-                        onCopyCode = { copiedCode = copyRoomText(context, "凑一桌房间码", state.roomCode) },
+                        onCopyCode = { copiedCode = copyRoomText(context, "弈叙房间码", state.roomCode) },
                         onReconnect = { operation = RoomOperation.RECONNECT }, onLeave = { dialog = RoomDialog.LEAVE },
                         onEnd = { dialog = RoomDialog.END },
                     )
@@ -445,7 +445,7 @@ fun RoomsScreen(onBack: () -> Unit) {
                             NearbyTransport.LAN -> "和棋友连接同一个 Wi-Fi，或加入同一台手机的热点。"
                             NearbyTransport.BLE -> "两台设备打开蓝牙，靠近后即可发现棋桌。"
                             NearbyTransport.INTERNET -> if (serverSet) "经服务器和不在身边的朋友联机。房间由服务器保管，开房的人离开后大家也能继续。"
-                                else "可选功能：需要你或朋友自己部署的凑一桌服务器。不设置也不影响附近联机、同桌和人机。"
+                                else "可选功能：需要你或朋友自己部署的弈叙服务器。不设置也不影响附近联机、同桌和人机。"
                         })
                         if (internet) {
                             val user = account
@@ -523,7 +523,7 @@ fun RoomsScreen(onBack: () -> Unit) {
                 val message = listOf(notice, state.message).filter(String::isNotBlank).distinct().joinToString("  ")
                 RoomNotice(message)
                 if (showingRoom || message.isNotBlank()) RoomDiagnostics(state, if (roomKey != null) state.transport else transport, endpoints.isNotEmpty()) {
-                    copyRoomText(context, "凑一桌房间诊断", it)
+                    copyRoomText(context, "弈叙房间诊断", it)
                 }
                 if (incoming != null && (roomKey != null || state.phase == RoomPhase.JOINING)) {
                     RoomPanel {
@@ -538,7 +538,7 @@ fun RoomsScreen(onBack: () -> Unit) {
     }
 
     when (dialog) {
-        RoomDialog.CREATE -> RoomFormDialog((if (game.isDeal) "创建牌桌 · " else "创建棋桌 · ") + game.title, "创建", onCancel = { dialog = null }, onConfirm = {
+        RoomDialog.CREATE -> RoomFormDialog((if (game.isDeal) "创建牌桌 · " else "创建棋桌 · ") + game.title, "创建", steady = true, onCancel = { dialog = null }, onConfirm = {
             dialog = null
             operation = RoomOperation.HOST
         }) {
@@ -604,7 +604,7 @@ fun RoomsScreen(onBack: () -> Unit) {
                         if (invite != null) fillInvitation(invite)
                         else {
                             if (!text.all { it in '0'..'9' }) { code = ""; expectedInstance = "" }
-                            formMessage = "请输入四位数字，或使用完整的凑一桌邀请。"
+                            formMessage = "请输入四位数字，或使用完整的弈叙邀请。"
                         }
                     }
                 },
@@ -622,7 +622,7 @@ fun RoomsScreen(onBack: () -> Unit) {
                 val clip = context.getSystemService(ClipboardManager::class.java)?.primaryClip
                 val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text
                 val invite = text?.takeIf { it.length <= 512 }?.let { RoomQrCodec.sharedInvitation(it.toString()) }
-                if (invite != null) fillInvitation(invite) else formMessage = "剪贴板中没有可识别的凑一桌邀请。"
+                if (invite != null) fillInvitation(invite) else formMessage = "剪贴板中没有可识别的弈叙邀请。"
             }) { Text("粘贴邀请") }
             if (formMessage.isNotEmpty()) RoomDetail(formMessage)
             RoleChoices(watching) { watching = it }
@@ -634,14 +634,14 @@ fun RoomsScreen(onBack: () -> Unit) {
             }
             RoomDetail(if (target != null) "同一 Wi-Fi 或热点下，扫码或打开邀请即可通过此地址加入。" else "扫描二维码或打开邀请链接会自动选择" + state.transport.roomLabel + "。手工加入时输入四位房间码。")
             if (target != null) OutgoingRoomAddress(target, endpoints.size > 1, copiedAddress,
-                onCopy = { copiedAddress = copyRoomText(context, "凑一桌直连地址", target.address) },
+                onCopy = { copiedAddress = copyRoomText(context, "弈叙直连地址", target.address) },
                 onNext = { endpointIndex = (endpointIndex + 1) % endpoints.size })
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 RoomSecondary(if (copiedCode) "已复制房间码" else "复制房间码", {
-                    copiedCode = copyRoomText(context, "凑一桌房间码", state.roomCode)
+                    copiedCode = copyRoomText(context, "弈叙房间码", state.roomCode)
                 }, modifier = Modifier.weight(1f))
                 RoomSecondary("分享邀请", {
-                    val message = "来凑一桌下" + state.game.roomTitle + "，使用" + state.transport.roomLabel + "加入。房间码 " + state.roomCode +
+                    val message = "来弈叙一起下" + state.game.roomTitle + "，使用" + state.transport.roomLabel + "加入。房间码 " + state.roomCode +
                         (invitation?.let { "\n" + it.link } ?: "")
                     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, message)
                     runCatching { context.startActivity(Intent.createChooser(send, "分享棋桌邀请")) }.onFailure { notice = "未找到可分享的应用，可以复制房间码。" }
@@ -669,7 +669,7 @@ fun RoomsScreen(onBack: () -> Unit) {
                     RoomDetail("也可以只是离开：房间由服务器保管，其他人继续，主持交给下一位在线的人。")
                     RoomSecondary("离开，保留房间", { clearView(); controller.leave() })
                 } else if (canHandOver) {
-                    RoomDetail("也可以把房主交给在线棋友。原建房设备需保持联网，并保留凑一桌进程。")
+                    RoomDetail("也可以把房主交给在线棋友。原建房设备需保持联网，并保留弈叙进程。")
                     RoomSecondary("离开并保留棋桌", { clearView(); controller.leaveAndKeepRoom() })
                 }
             }
@@ -719,11 +719,12 @@ private fun RoleChoices(watching: Boolean, onSelect: (Boolean) -> Unit) {
 private fun RoomFormDialog(
     title: String, confirm: String, enabled: Boolean = true, showCancel: Boolean = true,
     destructive: Boolean = false,
+    steady: Boolean = false,
     onCancel: () -> Unit, onConfirm: () -> Unit,
     content: @Composable () -> Unit,
 ) = StudioSheet(
     title = title, onDismiss = onCancel, confirm = confirm, onConfirm = onConfirm, confirmEnabled = enabled,
-    cancel = if (showCancel) "取消" else null, destructive = destructive, spacing = 12.dp,
+    cancel = if (showCancel) "取消" else null, destructive = destructive, spacing = 12.dp, steady = steady,
 ) { content() }
 
 private fun copyRoomText(context: Context, label: String, content: String): Boolean {

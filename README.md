@@ -1,8 +1,8 @@
-# 凑一桌 · Fill the Table 1.6.0
+# 弈叙 · Yixu 1.7.0
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-凑一桌（1.4.0 前名为“弈间”）是开源（MIT）的 Android 棋桌应用，包含五子棋、中国象棋、飞行棋，以及 21 点、炸金花、斗地主、德州扑克四张牌桌。主页可以进入棋桌、继续上次的本地棋局，或打开附近棋桌。Android 应用 ID 为 `com.kc.board.oss`（1.5.0 为 `com.kc.board.android`，见下方升级说明），可以和原 Flutter 版 `com.jianyuan.gomoku`、早期 `com.kc.board` 以及私下分发的 `com.kc.board.android` 同时安装。各应用 ID 分别保存棋局和设置。
+弈叙（1.7.0 前名为“凑一桌”，1.4.0 前名为“弈间”）是开源（MIT）的 Android 棋桌应用，包含五子棋、中国象棋、飞行棋，以及 21 点、炸金花、斗地主、德州扑克四张牌桌。主页可以进入棋桌、继续上次的本地棋局，或打开附近棋桌。Android 应用 ID 为 `com.kc.board.oss`（1.5.0 为 `com.kc.board.android`，见下方升级说明），可以和原 Flutter 版 `com.jianyuan.gomoku`、早期 `com.kc.board` 以及私下分发的 `com.kc.board.android` 同时安装。各应用 ID 分别保存棋局和设置。
 
 ## 棋桌
 

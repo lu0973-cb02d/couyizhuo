@@ -388,30 +388,47 @@ class HoldemTableTest {
         assertEquals("第 1 手：3 号位 顺子 赢得 3；1 号位 顺子 赢得 2", s.summary)
     }
 
-    @Test fun foldWinDoesNotShowCards() {
+    @Test fun foldWinShowsEveryHandOnceSettled() {
         val t = table(S3)
         t.ok(0, "r30"); t.ok(1, "f"); t.ok(2, "f")
         val v = t.v()
         assertEquals(HoldemStreet.SETTLED, v.street)
-        assertTrue(v.seats.all { it.cards == null })
-        assertTrue(t.v(1).seats.filter { it.seat != 1 }.all { it.cards == null })
-        assertEquals(cards("2C 3D"), t.v(0).seats[0].cards)   // 自己的牌自己看得到
+        // 一手结束：包括弃牌者和未摊牌的赢家，所有人的牌都亮出
+        assertEquals(listOf(cards("2C 3D"), cards("4C 4D"), cards("5C 6D")), v.seats.map { it.cards })
+        for (viewer in listOf(0, 1, 2, DealSession.PUBLIC))
+            assertEquals(v.seats.map { it.cards }, t.v(viewer).seats.map { it.cards }, "viewer $viewer")
         assertEquals(listOf("主池 45：1 号位 赢"), v.results)
         assertEquals(listOf(15, -5, -10), v.lastResults)
         assertEquals(0, v.board.size)
         assertEquals("第 1 手：1 号位 赢得 15", requireNotNull(t.takeSettlement()).summary)
     }
 
-    @Test fun showdownShowsOnlyLiveHands() {
+    @Test fun showdownShowsAllHandsIncludingFolded() {
         val t = table(S3)
         t.ok(0, "c"); t.ok(1, "f"); t.ok(2, "k")
         t.checkDown()
         val v = t.v()
         assertNotNull(v.seats[0].cards)
         assertNotNull(v.seats[2].cards)
-        assertNull(v.seats[1].cards)           // 弃牌者不亮
+        assertEquals(cards("4C 4D"), v.seats[1].cards)   // 弃牌者结束后也亮
         assertNotNull(v.seats[0].handName)
-        assertNull(v.seats[1].handName)
+        assertNotNull(v.seats[1].handName)
+    }
+
+    @Test fun foldedSeatKeepsOwnCardsMidHandWithoutLeakingOthers() {
+        val t = table(S3)
+        t.ok(0, "c"); t.ok(1, "f")
+        assertEquals(HoldemStreet.PREFLOP, t.v().street)
+        assertEquals(cards("4C 4D"), t.v(1).seats[1].cards)
+        assertNull(t.v(1).seats[0].cards)
+        assertNull(t.v(1).seats[2].cards)
+        assertNull(t.v().seats[1].cards)
+        assertNull(t.v(0).seats[1].cards)
+        // 下一局开始后，旧牌不再亮
+        t.ok(2, "k"); t.checkDown()
+        t.allNext()
+        assertNull(t.v().seats.firstNotNullOfOrNull { it.cards })
+        assertNull(t.v(0).seats[1].cards)
     }
 
     @Test fun allInRunsOutBoard() {
@@ -771,11 +788,9 @@ class HoldemTableTest {
             if (mode == FoldReveal.ON_FOLD) assertEquals(hole, midHand) else assertNull(midHand, "$mode mid-hand")
             t.foldOut()
             assertEquals(HoldemStreet.SETTLED, t.v().street)
-            val settled = t.v().seats[folder].cards
-            if (mode == FoldReveal.NEVER) assertNull(settled) else assertEquals(hole, settled, "$mode settled")
-            // The winner took the pot uncontested and was never asked to show.
-            val winner = (0 until 3).first { !t.v().seats[it].folded }
-            assertNull(t.v().seats[winner].cards)
+            // 结束后无论规则如何，所有人（含弃牌者与未摊牌的赢家）都亮牌
+            assertEquals(hole, t.v().seats[folder].cards, "$mode settled")
+            assertTrue(t.v().seats.all { it.cards != null }, "$mode everyone shown")
         }
     }
 
@@ -848,7 +863,7 @@ private fun simulate(seats: Int, limit: BettingLimit, seed: Int, hands: Int, fix
             if (v.street != HoldemStreet.SETTLED) {
                 for (s in vv.seats) if (s.seat != viewer) assertNull(s.cards, "leak at seat ${s.seat}")
             } else {
-                for (s in vv.seats) if (s.seat != viewer && s.cards != null) assertFalse(s.folded)
+                for (s in vv.seats) assertEquals(s.inHand, s.cards != null, "settled hand of seat ${s.seat} must be shown")
             }
         }
         t.takeSettlement()?.let {

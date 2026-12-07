@@ -173,7 +173,7 @@ class RoomHub(
                 if (rooms[room.authority.code] !== room) return@guarded
                 val authority = room.authority
                 val request = RoomWire.request(bytes)
-                if (request == null) { session.close("数据格式不兼容，请更新凑一桌"); return@guarded }
+                if (request == null) { session.close("数据格式不兼容，请更新弈叙"); return@guarded }
                 if (authority.connected(link)) when (request) {
                     is Request.Join -> session.close("重复加入")
                     // The account nickname is the player's name on the server; only the avatar is theirs to change here.

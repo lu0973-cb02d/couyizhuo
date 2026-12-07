@@ -157,13 +157,14 @@ data class HandResult(val hand: Int, val deltas: List<Int>, val summary: String)
 fun computerName(index: Int): String = "电脑 ${"甲乙丙丁戊己庚辛壬".getOrElse(index) { '?' }}"
 
 /**
- * Whether a folded hand is shown to the whole table. Chosen when the table or room is opened (炸金花, 德州扑克).
- * Only [NEVER] is the classic rule; the others trade secrecy for a more social table.
+ * When a folded hand is shown to the whole table. Chosen when the table or room is opened (炸金花, 德州扑克).
+ * Since 1.7.0 every dealt-in hand is turned up once the hand is settled, so [NEVER] and [AT_SETTLE] behave
+ * alike (both kept so older rule strings still decode); only [ON_FOLD] differs, turning a hand up at once.
  */
 enum class FoldReveal(val title: String) {
-    NEVER("弃牌不亮"),
-    /** Folded hands are turned up once the hand is settled. */
-    AT_SETTLE("结算时亮"),
+    NEVER("一手结束后亮牌"),
+    /** Same as [NEVER] since 1.7.0. */
+    AT_SETTLE("一手结束后亮牌"),
     /** A hand is turned up the moment it is folded. */
     ON_FOLD("弃牌即亮"),
 }

@@ -373,7 +373,7 @@ class RoomController internal constructor(context: Context) {
                 if (owner != null) owner.disconnect(link)
                 else if (hostLink === link || state.phase == RoomPhase.JOINING) {
                     val reason = if (state.phase == RoomPhase.JOINING && ticket?.endpoint != null && !joinSent)
-                        "此地址未完成棋桌验证，请核对端口并确认双方使用兼容的凑一桌版本。"
+                        "此地址未完成棋桌验证，请核对端口并确认双方使用兼容的弈叙版本。"
                     else "与房主的连接已中断"
                     onDisconnect(reason, true)
                 }
@@ -542,7 +542,7 @@ class RoomController internal constructor(context: Context) {
     private fun joinTimeout(id: Int) {
         val attempt = ++timeoutSequence
         main.postDelayed({
-            if (id == generation && attempt == timeoutSequence && state.phase == RoomPhase.JOINING && !state.spectatorOffer && directOffer == null) onDisconnect("寻找或连接房间超时，请确认对方已打开兼容的凑一桌棋桌。", true)
+            if (id == generation && attempt == timeoutSequence && state.phase == RoomPhase.JOINING && !state.spectatorOffer && directOffer == null) onDisconnect("寻找或连接房间超时，请确认对方已打开兼容的弈叙棋桌。", true)
         }, if (state.transport == NearbyTransport.BLE) 60_000 else 15_000)
     }
     private fun tick(id: Int) {

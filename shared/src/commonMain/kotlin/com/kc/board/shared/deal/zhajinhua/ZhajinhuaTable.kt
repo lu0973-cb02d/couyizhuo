@@ -309,9 +309,12 @@ class ZhajinhuaTable private constructor(
 
     internal fun buildView(viewer: Int): ZhajinhuaView {
         val seatViews = (0 until seats).map { s ->
+            // Once the hand is over every dealt-in hand is turned up (folded ones too) until the next hand; mid-hand a
+            // seat that is out of the hand may still see its own cards, and nobody else's.
             val visible = inHand[s] && hole[s].isNotEmpty() && (
-                revealed[s] || (folded[s] && foldShown()) ||
-                    (viewer == s && seen[s]) ||
+                phase == ZhajinhuaPhase.SETTLED ||
+                    revealed[s] || (folded[s] && foldShown()) ||
+                    (viewer == s && (seen[s] || folded[s] || lost[s])) ||
                     (viewer in 0 until seats && ((shown[s] shr viewer) and 1) == 1)
                 )
             ZhajinhuaSeatView(

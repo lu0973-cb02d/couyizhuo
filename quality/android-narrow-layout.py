@@ -414,7 +414,7 @@ def exercise(layout):
     ui.wait([NICKNAME])
     # The local game later reads this saved nickname for the active player’s turn.
     ui.tap("返回")
-    home = ui.frame("home-avatar", ["凑一桌", "个人资料与设置"])
+    home = ui.frame("home-avatar", ["弈叙", "个人资料与设置"])
     avatar = home.crop(ui.bounds(ui.element("个人资料与设置")))
     stamp_color = tuple(bytes.fromhex(STAMP_COLORS[-1]))
     counts = avatar.getcolors(avatar.width*avatar.height) or []
@@ -488,7 +488,7 @@ def run(args):
                             if args.probe_jar:
                                 p.start_probe(args.probe_jar)
                             layout = Layout(p, density, folder, record)
-                            layout.wait(["凑一桌"])
+                            layout.wait(["弈叙"])
                             exercise(layout)
                             (folder / "current.xml").unlink(missing_ok=True)
                         except Exception as exc:

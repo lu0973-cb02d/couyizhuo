@@ -92,7 +92,7 @@ class PartyTable(
     fun request(member: Long, text: String, time: Long): String? = when {
         text == "undo" -> undo(member)
         text.startsWith("op\n") -> when (val op = LedgerOp.decode(text.removePrefix("op\n"))) {
-            null -> "操作无法识别，请更新凑一桌"
+            null -> "操作无法识别，请更新弈叙"
             else -> act(member, op, time)
         }
         else -> "无法识别的请求"

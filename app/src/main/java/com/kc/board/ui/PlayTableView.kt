@@ -77,6 +77,14 @@ internal fun TableSession.moveCue(mySeat: Int?): StudioCue? =
         null -> null
     }
 
+internal val XiangqiCall.cue: StudioCue
+    get() = when (this) {
+        XiangqiCall.CAPTURE -> StudioCue.CALL_CAPTURE
+        XiangqiCall.CHECK -> StudioCue.CALL_CHECK
+        XiangqiCall.MATE -> StudioCue.CALL_MATE
+        XiangqiCall.STALEMATE -> StudioCue.CALL_STALEMATE
+    }
+
 @Composable
 private fun rememberTableResultVisible(session: TableSession, version: Int, mySeat: Int?): Boolean {
     val audio = LocalStudioAudio.current
@@ -86,12 +94,16 @@ private fun rememberTableResultVisible(session: TableSession, version: Int, mySe
     val view = LocalView.current
     var seen by remember(session) { mutableIntStateOf(session.revision) }
     var visible by remember(session) { mutableStateOf(session.finished) }
+    // The xiangqi position before the latest move, to tell what the move did.
+    var chessBefore by remember(session) { mutableStateOf(session.chess) }
 
     // A restored game and a new authoritative snapshot start at the current revision.
     // Only a forward transition in the same live table represents a new action.
     LaunchedEffect(session, version) {
         val previous = seen
         seen = session.revision
+        val before = chessBefore
+        chessBefore = session.chess
         if (seen <= previous) {
             visible = session.finished
             return@LaunchedEffect
@@ -100,12 +112,16 @@ private fun rememberTableResultVisible(session: TableSession, version: Int, mySe
             view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         }
         session.moveCue(mySeat)?.let { audio.play(it) }
+        val call = session.chess?.let { XiangqiCall.of(before, it) }
+        if (call != null && prefs.getBoolean("voice", true)) audio.play(call.cue)
         if (session.finished) {
             val five =
                 session.lastAction is TableAction.Place &&
                     !session.gomoku?.winningLine.isNullOrEmpty()
             if (five) audio.play(if (motion) StudioCue.WIN_LINE else StudioCue.WIN_LINE_REDUCED)
-            delay(if (five && motion) 780L else 180L)
+            // A spoken 绝杀 / 困毙 and its banner finish before the result sheet comes up.
+            val called = call == XiangqiCall.MATE || call == XiangqiCall.STALEMATE
+            delay(if (five && motion) 780L else if (called) 1500L else 180L)
             visible = true
             audio.play(if (five) StudioCue.RESULT_FIVE else StudioCue.RESULT_OTHER)
         } else visible = false

@@ -42,7 +42,7 @@ fun main(args: Array<String>) {
             for (instance in instances) {
                 val invite = RoomInvite(code, transport, instance)
                 check(RoomQrCodec.invitation(invite.link) == invite)
-                check(RoomQrCodec.sharedInvitation("凑一桌棋桌邀请。房间码 " + code + "\n" + invite.link) == invite)
+                check(RoomQrCodec.sharedInvitation("弈叙棋桌邀请。房间码 " + code + "\n" + invite.link) == invite)
                 check(invite.matches(code, transport, instance))
                 check(!invite.matches(if (code == "1111") "1112" else "1111", transport, instance))
                 check(!invite.matches(code, transport, if (instance == instances.first()) instances.last() else instances.first()))

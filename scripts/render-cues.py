@@ -195,6 +195,17 @@ def cymbal(count, decay, seed):
     return [x * math.exp(-i / RATE / decay) for i, x in enumerate(band_noise(count, 5200, .55, seed))]
 
 
+def small_gong(count, hz, decay):
+    # A small gong: bright partials, the pitch snaps up on the strike and settles a little lower.
+    partials = [(1, 1, 1), (1.52, .6, .7), (2.31, .45, .5), (3.07, .3, .35), (4.1, .2, .25)]
+    out = []
+    for i in range(count):
+        t = i / RATE
+        bend = 1 + .06 * math.exp(-t / .03) - .02 * (1 - math.exp(-t / .2))
+        x = sum(g * math.sin(TAU * hz * r * bend * t) * math.exp(-t / (decay * d)) for r, g, d in partials)
+        out.append(ease(t / .002) * x)
+    return out
+
 def mix(ms, *layers):
     signal = [0.0] * frames(ms)
     for offset, gain, layer in layers:
@@ -217,11 +228,9 @@ def call_capture():
 
 
 def call_check():
-    # 将军: two war-drum strokes and a cymbal clash.
+    # 将军: one small gong, bright and short, over a light tap; clearly apart from the big gong of 绝杀.
     n = frames(1000)
-    return mix(1000, (0, 1.0, membrane(n, 82, .9, .018, .22, 51)), (150, 1.1, membrane(n, 78, .9, .018, .30, 52)),
-               (150, .55, cymbal(n, .32, 53)))
-
+    return mix(1000, (0, 1.0, small_gong(n, 440, .55)), (0, .25, membrane(n, 110, .5, .01, .06, 96, slap=.6)))
 
 def call_mate():
     # 绝杀: a drum stroke and a big gong.

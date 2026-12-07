@@ -23,7 +23,7 @@ enum class StudioCue(val durationMs: Int, val priority: Int, private val levelDb
     READY_TOGGLED(90, 1, -14),
     ROLL_DICE(220, 3, -2),
 
-    // Xiangqi calls (吃 / 将军 / 绝杀 / 困毙): a slammed piece, war drums, a gong. Rendered by scripts/render-cues.py.
+    // Xiangqi calls (吃 / 将军 / 绝杀 / 困毙): a slammed piece, a small gong, a big gong, a damped gong. Rendered by scripts/render-cues.py.
     CALL_CAPTURE(420, 3, 0),
     CALL_CHECK(1000, 3, 0),
     CALL_MATE(1100, 3, 0),

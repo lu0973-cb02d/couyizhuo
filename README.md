@@ -1,4 +1,4 @@
-# 弈叙 · Yixu 1.7.0
+# 弈叙 · Yixu 1.7.1
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 

@@ -31,7 +31,7 @@ class AccountLogicTest {
 
     @Test fun healthTellsInviteServersApart() {
         assertNull(OnlineParsing.healthError("""{"ok":true,"apiVersion":1,"connections":0,"auth":"invite"}"""))
-        // 1.5.0 servers and the private build send no "auth".
+        // 1.5.0 and older servers send no "auth".
         assertEquals("这台服务器需要账号密码，请使用对应版本的 App", OnlineParsing.healthError("""{"ok":true,"apiVersion":1,"connections":0}"""))
         assertEquals(OnlineParsing.MSG_NEEDS_PASSWORD, OnlineParsing.healthError("""{"auth":"password"}"""))
         assertEquals(OnlineParsing.MSG_NEEDS_PASSWORD, OnlineParsing.healthError("not json"))

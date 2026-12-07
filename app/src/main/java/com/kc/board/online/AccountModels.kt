@@ -73,7 +73,7 @@ internal object OnlineParsing {
 
     /**
      * Null when a /health body says the server takes invite codes; otherwise the message for the player.
-     * Servers before 1.6.0 (and the private build) do not send `auth`, they need account passwords.
+     * Servers before 1.6.0 do not send `auth`: they need account passwords.
      */
     fun healthError(body: String): String? {
         // A regex, not org.json: this stays testable on the plain JVM.

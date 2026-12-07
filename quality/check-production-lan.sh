@@ -23,15 +23,15 @@ install_exact() {
     fi
     run_adb install -r -t "$apk"
 }
-install_exact com.kc.board.android "$app_apk"
+install_exact com.kc.board.oss "$app_apk"
 install_exact com.kc.board.qa.peer "$peer_apk"
 read -r code instance < <(python3 -c 'import secrets; print(f"{secrets.randbelow(10000):04d}", secrets.token_hex(7))')
-installed=$(run_adb shell pm path com.kc.board.android | tr -d '\r' | sed -n '1s/^package://p')
+installed=$(run_adb shell pm path com.kc.board.oss | tr -d '\r' | sed -n '1s/^package://p')
 expected=$(sha256sum "$app_apk" | cut -d' ' -f1)
 run_adb shell sha256sum "$installed" | tee "$output/installed-sha256.txt" | rg -q "$expected"
 run_adb shell input keyevent KEYCODE_WAKEUP
 run_adb shell wm dismiss-keyguard
-run_adb shell am force-stop com.kc.board.android
+run_adb shell am force-stop com.kc.board.oss
 run_adb shell am force-stop com.kc.board.qa.peer
 started=$(run_adb shell date +%s | tr -d '\r')
 entry=${INVITATION_ENTRY:-code}

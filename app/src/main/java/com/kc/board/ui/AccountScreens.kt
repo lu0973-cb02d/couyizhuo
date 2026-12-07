@@ -13,7 +13,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -26,6 +28,7 @@ import com.kc.board.BuildConfig
 import com.kc.board.online.AccountApi
 import com.kc.board.online.AccountStore
 import com.kc.board.online.AccountValidation
+import com.kc.board.online.JoinValidation
 import com.kc.board.online.OnlineApi
 import com.kc.board.online.check
 import com.kc.board.online.OnlineException
@@ -33,8 +36,6 @@ import com.kc.board.online.ServerAddress
 import com.kc.board.online.OnlineUser
 import com.kc.board.online.ServerConfig
 import kotlinx.coroutines.launch
-
-private enum class AccountMode { LOGIN, REGISTER, FORGOT, RESET }
 
 private fun Throwable.userMessage(): String = (this as? OnlineException)?.message ?: "操作失败，请稍后再试"
 
@@ -179,80 +180,37 @@ internal fun ServerSheet(onDismiss: () -> Unit, onSaved: () -> Unit = onDismiss)
     }
 }
 
-/** Sign in / register / password recovery. [onSignedIn] runs after the session is stored. */
+/** Join the server with its invite code and a nickname, or take an existing identity over with its identity code. */
 @Composable
 private fun SignInSheet(onDismiss: () -> Unit, onSignedIn: (OnlineUser) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var mode by rememberSaveable { mutableStateOf(AccountMode.LOGIN) }
-    var username by rememberSaveable { mutableStateOf("") }
-    var password by rememberSaveable { mutableStateOf("") }
-    var confirm by rememberSaveable { mutableStateOf("") }
-    var nickname by rememberSaveable { mutableStateOf("") }
-    var email by rememberSaveable { mutableStateOf("") }
+    var importing by rememberSaveable { mutableStateOf(false) }
     var invite by rememberSaveable { mutableStateOf("") }
-    var code by rememberSaveable { mutableStateOf("") }
+    var nickname by rememberSaveable { mutableStateOf(readPlayerName(context)) }
+    var identity by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var submitted by rememberSaveable { mutableStateOf(false) }
     var serverError by remember { mutableStateOf<String?>(null) }
-    var info by remember { mutableStateOf<String?>(null) }
 
-    fun switchTo(next: AccountMode) {
-        mode = next
-        submitted = false
-        serverError = null
-        info = null
-        if (next != AccountMode.RESET) { code = ""; if (next != AccountMode.REGISTER) confirm = "" }
-    }
-
-    val userErr = if (submitted) AccountValidation.username(username) else null
-    val passErr = if (submitted && mode != AccountMode.LOGIN) AccountValidation.password(password)
-        else if (submitted && password.isEmpty()) "请输入密码" else null
-    val confirmErr = if (submitted && mode == AccountMode.REGISTER) AccountValidation.confirm(password, confirm) else null
-    val nickErr = if (submitted && nickname.isNotBlank()) AccountValidation.nickname(nickname) else null
-    val mailErr = if (submitted) AccountValidation.email(email) else null
-    val codeErr = if (submitted && mode == AccountMode.RESET) AccountValidation.code(code) else null
+    val inviteErr = if (submitted && !importing) JoinValidation.invite(invite) else null
+    val nickErr = if (submitted && !importing) AccountValidation.nickname(nickname) else null
+    val idErr = if (submitted && importing) JoinValidation.identity(identity) else null
 
     fun submit() {
         if (busy) return
         submitted = true
         serverError = null
-        info = null
-        val valid = when (mode) {
-            AccountMode.LOGIN -> AccountValidation.username(username) == null && password.isNotEmpty()
-            AccountMode.REGISTER -> listOf(
-                AccountValidation.username(username), AccountValidation.password(password),
-                AccountValidation.confirm(password, confirm), AccountValidation.email(email),
-                if (nickname.isNotBlank()) AccountValidation.nickname(nickname) else null,
-            ).all { it == null }
-            AccountMode.FORGOT -> AccountValidation.username(username) == null
-            AccountMode.RESET -> AccountValidation.username(username) == null &&
-                AccountValidation.password(password) == null && AccountValidation.code(code) == null
-        }
+        val valid = if (importing) JoinValidation.identity(identity) == null
+        else JoinValidation.invite(invite) == null && AccountValidation.nickname(nickname) == null
         if (!valid) return
         busy = true
         scope.launch {
             try {
-                when (mode) {
-                    AccountMode.LOGIN -> AccountApi.login(context, username, password).also(onSignedIn)
-                    AccountMode.REGISTER ->
-                        AccountApi.register(context, username, password, nickname, email, invite).also(onSignedIn)
-                    AccountMode.FORGOT -> {
-                        val msg = AccountApi.forgot(context, username)
-                        mode = AccountMode.RESET
-                        submitted = false
-                        password = ""
-                        info = msg ?: "验证码已发送，请查收邮件"
-                    }
-                    AccountMode.RESET -> {
-                        val msg = AccountApi.reset(context, username, code, password)
-                        mode = AccountMode.LOGIN
-                        submitted = false
-                        password = ""; code = ""
-                        info = msg ?: "密码已重置，请重新登录"
-                    }
-                }
-                if (mode == AccountMode.LOGIN && info == null || mode == AccountMode.REGISTER) onDismiss()
+                val user = if (importing) AccountApi.importIdentity(context, identity)
+                else AccountApi.join(context, invite, nickname)
+                onSignedIn(user)
+                onDismiss()
             } catch (e: Exception) {
                 serverError = e.userMessage()
             } finally {
@@ -261,66 +219,33 @@ private fun SignInSheet(onDismiss: () -> Unit, onSignedIn: (OnlineUser) -> Unit)
         }
     }
 
-    val recovering = mode == AccountMode.FORGOT || mode == AccountMode.RESET
     StudioSheet(
-        title = when (mode) {
-            AccountMode.LOGIN -> "联网账号"
-            AccountMode.REGISTER -> "联网账号"
-            AccountMode.FORGOT, AccountMode.RESET -> "找回密码"
-        },
+        title = "加入服务器",
         onDismiss = { if (!busy) onDismiss() },
-        confirm = when (mode) {
-            AccountMode.LOGIN -> "登录"
-            AccountMode.REGISTER -> "注册并登录"
-            AccountMode.FORGOT -> "发送验证码"
-            AccountMode.RESET -> "重置密码"
-        },
+        confirm = if (importing) "导入身份" else "加入",
         onConfirm = ::submit,
         confirmEnabled = !busy,
-        cancel = if (recovering) "返回登录" else "取消",
     ) {
         BusyBar(busy)
-        if (!recovering) {
-            ActionChoices(listOf("登录", "注册"), if (mode == AccountMode.LOGIN) 0 else 1) {
-                if (!busy) switchTo(if (it == 0) AccountMode.LOGIN else AccountMode.REGISTER)
-            }
+        ActionChoices(listOf("邀请码加入", "导入身份码"), if (importing) 1 else 0) {
+            if (!busy) { importing = it == 1; submitted = false; serverError = null }
         }
-        info?.let { SheetNote(it) }
-        if (mode == AccountMode.FORGOT) SheetNote("填写用户名，若该账号绑定了邮箱，会收到 6 位验证码。未绑定邮箱的账号无法在线找回。")
-        AccountField(username, { username = it }, "用户名", error = userErr, enabled = !busy)
-        when (mode) {
-            AccountMode.LOGIN -> {
-                AccountField(
-                    password, { password = it }, "密码", error = passErr, secret = true, enabled = !busy,
-                    imeAction = ImeAction.Done, onDone = ::submit,
-                )
-                SheetLink("忘记密码") { if (!busy) switchTo(AccountMode.FORGOT) }
-            }
-            AccountMode.REGISTER -> {
-                AccountField(password, { password = it }, "密码", error = passErr, hint = "8-64 位", secret = true, enabled = !busy)
-                AccountField(confirm, { confirm = it }, "确认密码", error = confirmErr, secret = true, enabled = !busy)
-                AccountField(nickname, { nickname = it }, "昵称（可不填）", error = nickErr, hint = "不填则使用用户名", enabled = !busy)
-                AccountField(
-                    email, { email = it }, "邮箱（可不填）", error = mailErr, hint = "仅用于找回密码",
-                    keyboardType = KeyboardType.Email, enabled = !busy,
-                )
-                AccountField(
-                    invite, { invite = it }, "邀请码（可不填）", hint = "服务器要求时填写", enabled = !busy,
-                    imeAction = ImeAction.Done, onDone = ::submit,
-                )
-            }
-            AccountMode.FORGOT -> {}
-            AccountMode.RESET -> {
-                AccountField(
-                    code, { code = it.filter(Char::isDigit).take(6) }, "邮件验证码", error = codeErr, enabled = !busy,
-                    keyboardType = KeyboardType.NumberPassword,
-                )
-                AccountField(
-                    password, { password = it }, "新密码", error = passErr, hint = "8-64 位", secret = true,
-                    enabled = !busy, imeAction = ImeAction.Done, onDone = ::submit,
-                )
-                SheetLink("重新发送验证码") { if (!busy) switchTo(AccountMode.FORGOT) }
-            }
+        if (importing) {
+            SheetNote("在原来的手机「设置 › 身份码」里复制，粘贴到这里，就能沿用原来的昵称、头像和账本记录。")
+            AccountField(
+                identity, { identity = it }, "身份码", error = idErr, enabled = !busy,
+                keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Done, onDone = ::submit,
+            )
+        } else {
+            SheetNote("向服务器主人要邀请码。同一台服务器上昵称不能重名。")
+            AccountField(
+                invite, { invite = it }, "邀请码", error = inviteErr, enabled = !busy,
+                keyboardType = KeyboardType.Ascii,
+            )
+            AccountField(
+                nickname, { nickname = it }, "昵称", error = nickErr, hint = "默认取本机资料里的昵称，之后可以修改",
+                enabled = !busy, imeAction = ImeAction.Done, onDone = ::submit,
+            )
         }
         serverError?.let { SheetNote(it, error = true) }
         Spacer(Modifier.height(4.dp))
@@ -328,22 +253,20 @@ private fun SignInSheet(onDismiss: () -> Unit, onSignedIn: (OnlineUser) -> Unit)
 }
 
 @Composable
-private fun EditProfileSheet(user: OnlineUser, onDismiss: () -> Unit) {
+private fun EditNicknameSheet(user: OnlineUser, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var nickname by rememberSaveable { mutableStateOf(user.nickname) }
-    var email by rememberSaveable { mutableStateOf(user.email.orEmpty()) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val nickErr = AccountValidation.nickname(nickname)
-    val mailErr = AccountValidation.email(email)
     fun save() {
-        if (busy || nickErr != null || mailErr != null) return
+        if (busy || nickErr != null) return
         busy = true
         error = null
         scope.launch {
             try {
-                AccountApi.updateProfile(context, nickname, email)
+                AccountApi.updateNickname(context, nickname)
                 onDismiss()
             } catch (e: Exception) {
                 error = e.userMessage()
@@ -353,69 +276,37 @@ private fun EditProfileSheet(user: OnlineUser, onDismiss: () -> Unit) {
         }
     }
     StudioSheet(
-        title = "修改昵称 / 邮箱",
+        title = "修改昵称",
         onDismiss = { if (!busy) onDismiss() },
         confirm = "保存",
         onConfirm = ::save,
-        confirmEnabled = !busy && nickErr == null && mailErr == null,
+        confirmEnabled = !busy && nickErr == null,
     ) {
         BusyBar(busy)
-        AccountField(nickname, { nickname = it }, "昵称", error = nickErr, enabled = !busy)
-        AccountField(
-            email, { email = it }, "邮箱（可不填）", error = mailErr, hint = "仅用于找回密码；清空即解除绑定",
-            keyboardType = KeyboardType.Email, enabled = !busy, imeAction = ImeAction.Done, onDone = ::save,
-        )
+        AccountField(nickname, { nickname = it }, "昵称", error = nickErr, hint = "同一台服务器上不能重名", enabled = !busy,
+            imeAction = ImeAction.Done, onDone = ::save)
         error?.let { SheetNote(it, error = true) }
         Spacer(Modifier.height(4.dp))
     }
 }
 
+/** Shows the identity code with a copy button: the code is the identity, so it carries a keep-it-safe warning. */
 @Composable
-private fun ChangePasswordSheet(onDismiss: () -> Unit, onDone: (String) -> Unit) {
+private fun IdentityCodeSheet(onDismiss: () -> Unit, onCopied: () -> Unit, onImport: () -> Unit) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var old by rememberSaveable { mutableStateOf("") }
-    var new by rememberSaveable { mutableStateOf("") }
-    var again by rememberSaveable { mutableStateOf("") }
-    var submitted by rememberSaveable { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    val oldErr = if (submitted && old.isEmpty()) "请输入旧密码" else null
-    val newErr = if (submitted) AccountValidation.password(new) else null
-    val againErr = if (submitted) AccountValidation.confirm(new, again) else null
-    fun save() {
-        if (busy) return
-        submitted = true
-        error = null
-        if (old.isEmpty() || AccountValidation.password(new) != null || AccountValidation.confirm(new, again) != null) return
-        busy = true
-        scope.launch {
-            try {
-                val msg = AccountApi.changePassword(context, old, new)
-                onDone(msg ?: "密码已修改")
-                onDismiss()
-            } catch (e: Exception) {
-                error = e.userMessage()
-            } finally {
-                busy = false
-            }
-        }
-    }
+    val clipboard = LocalClipboardManager.current
+    val code = remember { AccountApi.identityCode(context).orEmpty() }
     StudioSheet(
-        title = "修改密码",
-        onDismiss = { if (!busy) onDismiss() },
-        confirm = "修改密码",
-        onConfirm = ::save,
-        confirmEnabled = !busy,
+        title = "身份码",
+        onDismiss = onDismiss,
+        confirm = "复制身份码",
+        onConfirm = { clipboard.setText(AnnotatedString(code)); onCopied(); onDismiss() },
+        confirmEnabled = code.isNotEmpty(),
+        cancel = "关闭",
     ) {
-        BusyBar(busy)
-        AccountField(old, { old = it }, "旧密码", error = oldErr, secret = true, enabled = !busy)
-        AccountField(new, { new = it }, "新密码", error = newErr, hint = "8-64 位", secret = true, enabled = !busy)
-        AccountField(
-            again, { again = it }, "确认新密码", error = againErr, secret = true, enabled = !busy,
-            imeAction = ImeAction.Done, onDone = ::save,
-        )
-        error?.let { SheetNote(it, error = true) }
+        SheetNote("换手机或重装后，在新手机「加入服务器」页选择「导入身份码」并粘贴，就能继续用这个身份。身份码就是身份本身：像密码一样保管，不要发给别人；谁拿到它，谁就能冒充你。")
+        Text(code, color = KBoardColors.ink, fontSize = 14.sp, lineHeight = 21.sp)
+        SheetLink("导入另一个身份码（会替换当前身份）", onImport)
         Spacer(Modifier.height(4.dp))
     }
 }
@@ -488,20 +379,19 @@ internal fun AccountSettingsSection() {
         ) { sheet = "server" }
         HorizontalDivider(color = p.divider)
         if (!configured) {
-            AccountRow("登录 / 注册", "先设置联机服务器") { sheet = "server" }
+            AccountRow("加入服务器", "先设置联机服务器") { sheet = "server" }
         } else if (u == null) {
-            AccountRow("登录 / 注册", "登录后可进入联网房间与好友对局") { sheet = "account" }
+            AccountRow("加入服务器", "用邀请码加入，可进入联网房间与好友对局") { sheet = "account" }
         } else {
             Column(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = 8.dp), verticalArrangement = Arrangement.Center) {
                 Text(u.nickname, color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                Text("账号 ${u.username}" + (u.email?.let { "　$it" } ?: ""), color = p.mutedInk, fontSize = 13.sp)
             }
             HorizontalDivider(color = p.divider)
-            AccountRow("修改昵称 / 邮箱") { sheet = "profile" }
+            AccountRow("修改昵称") { sheet = "profile" }
             HorizontalDivider(color = p.divider)
-            AccountRow("修改密码") { sheet = "password" }
+            AccountRow("身份码", "复制后可在新手机导入，沿用这个身份") { sheet = "identity" }
             HorizontalDivider(color = p.divider)
-            AccountRow("退出登录", destructive = true) { confirmLogout = true }
+            AccountRow("退出此身份", destructive = true) { confirmLogout = true }
         }
         if (BuildConfig.DEBUG) {
             HorizontalDivider(color = p.divider)
@@ -512,8 +402,10 @@ internal fun AccountSettingsSection() {
 
     when (sheet) {
         "account" -> AccountSheet(onDismiss = { sheet = null })
-        "profile" -> user?.let { EditProfileSheet(it) { sheet = null } } ?: run { sheet = null }
-        "password" -> ChangePasswordSheet(onDismiss = { sheet = null }, onDone = { notice = it })
+        "profile" -> user?.let { EditNicknameSheet(it) { sheet = null } } ?: run { sheet = null }
+        "identity" -> IdentityCodeSheet(
+            onDismiss = { sheet = null }, onCopied = { notice = "身份码已复制，请妥善保管" }, onImport = { sheet = "account" },
+        )
         "dev" -> DevServerSheet { sheet = null }
         "server" -> ServerSheet(onDismiss = { sheet = null })
     }
@@ -521,18 +413,23 @@ internal fun AccountSettingsSection() {
         AlertDialog(
             onDismissRequest = { confirmLogout = false },
             containerColor = p.surface, titleContentColor = p.ink, textContentColor = p.mutedInk,
-            title = { Text("退出登录", fontWeight = FontWeight.SemiBold) },
-            text = { Text("退出后需要重新输入密码才能进入联网房间。", fontSize = 16.sp, lineHeight = 23.sp) },
+            title = { Text("退出此身份", fontWeight = FontWeight.SemiBold) },
+            text = {
+                Text(
+                    "退出后，这部手机不再保留这个身份，而且无法找回。如果还没有复制身份码，退出后只能用邀请码以新身份加入，原来的昵称和账本记录就对不上了。",
+                    fontSize = 16.sp, lineHeight = 23.sp,
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
                         confirmLogout = false
-                        scope.launch { AccountApi.logout(context) }
+                        AccountApi.leave(context)
                         notice = null
                     },
                     Modifier.heightIn(min = 48.dp),
                     colors = ButtonDefaults.textButtonColors(contentColor = p.error),
-                ) { Text("退出登录", fontWeight = FontWeight.Bold, fontSize = 16.sp) }
+                ) { Text("退出此身份", fontWeight = FontWeight.Bold, fontSize = 16.sp) }
             },
             dismissButton = {
                 TextButton(

@@ -2,7 +2,7 @@ package com.kc.board.online
 
 import org.json.JSONObject
 
-internal data class OnlineUser(val id: Long, val username: String, val nickname: String, val avatar: Int, val email: String?,
+internal data class OnlineUser(val id: Long, val username: String, val nickname: String, val avatar: Int,
                                /** The account's photo portrait ("j" + Base64 JPEG), if any; servers before 1.3.2 never send one. */
                                val photo: String? = null)
 
@@ -65,11 +65,21 @@ internal object OnlineParsing {
     const val MSG_NETWORK = "无法连接服务器，请检查网络和服务器地址"
     const val MSG_TLS = "服务器证书校验失败，请核对证书指纹，或确认服务器证书有效"
     const val MSG_NO_SERVER = "还没有设置联机服务器，可在「设置 › 联机服务器」填写自己部署的服务器"
-    const val MSG_EXPIRED = "登录已过期，请重新登录"
+    const val MSG_EXPIRED = "这个身份已失效（可能已被服务器主人移出），请重新加入服务器"
+    const val MSG_NEEDS_PASSWORD = "这台服务器需要账号密码，请使用对应版本的 App"
 
-    fun user(id: Long, username: String, nickname: String, avatar: Int, email: String?, photo: String? = null): OnlineUser =
-        OnlineUser(id, username, nickname.ifEmpty { username }, avatar, email?.trim()?.takeIf { it.isNotEmpty() },
-            photo?.takeIf { it.startsWith('j') })
+    fun user(id: Long, username: String, nickname: String, avatar: Int, photo: String? = null): OnlineUser =
+        OnlineUser(id, username, nickname.ifEmpty { username }, avatar, photo?.takeIf { it.startsWith('j') })
+
+    /**
+     * Null when a /health body says the server takes invite codes; otherwise the message for the player.
+     * Servers before 1.6.0 (and the private build) do not send `auth`, they need account passwords.
+     */
+    fun healthError(body: String): String? {
+        // A regex, not org.json: this stays testable on the plain JVM.
+        val invite = Regex("\"auth\"\\s*:\\s*\"invite\"").containsMatchIn(body)
+        return if (invite) null else MSG_NEEDS_PASSWORD
+    }
 
     /** The portrait an account stands for, in the app's own form ("p0".."p7" or a photo). */
     fun accountFace(user: OnlineUser): String = user.photo ?: "p" + (if (user.avatar in 0..7) user.avatar else 0)
@@ -103,13 +113,12 @@ internal object OnlineParsing {
         json.getString("username"),
         json.optString("nickname", ""),
         json.optInt("avatar", 0),
-        if (json.isNull("email")) null else json.optString("email"),
         if (json.isNull("photo")) null else json.optString("photo", "").ifEmpty { null },
     )
 
     /** Maps a non-2xx response to an exception; [errorCode]/[errorMessage] come from the body when it was JSON. */
     fun failure(status: Int, errorCode: String?, errorMessage: String?, authed: Boolean = true): OnlineException {
-        // A 401 on a signed-in call means the session ended; on login it is the server's own message (wrong password).
+        // A 401 on a signed-in call means the identity ended (removed by the owner).
         if (status == 401 && (authed || errorMessage.isNullOrBlank())) return OnlineException("unauthorized", MSG_EXPIRED, 401)
         val message = errorMessage?.takeIf { it.isNotBlank() } ?: when {
             status >= 500 -> "服务器出错了，请稍后再试"
@@ -134,36 +143,22 @@ internal object OnlineParsing {
 
 /** Client-side mirror of server Validation.kt. Each function returns an error message or null when fine. */
 internal object AccountValidation {
-    // `sc=Han` works in both java.util.regex (unit tests) and Android ICU; `IsHan` crashes on Android.
-    private val USERNAME = Regex("^[\\p{sc=Han}A-Za-z0-9_]{2,20}$")
-    private val EMAIL = Regex("^[A-Za-z0-9._%+\\-]+@[A-Za-z0-9\\-]+(\\.[A-Za-z0-9\\-]+)+$")
-
-    fun username(raw: String): String? =
-        if (USERNAME.matches(raw.trim())) null else "用户名需为 2-20 个字符，只能包含中文、字母、数字和下划线"
-
-    fun password(raw: String): String? {
-        val n = raw.codePointCount(0, raw.length)
-        return if (n < 8 || n > 64) "密码长度需为 8-64 位" else null
-    }
-
-    fun confirm(password: String, confirm: String): String? = if (password == confirm) null else "两次输入的密码不一致"
-
     fun nickname(raw: String): String? {
         val n = raw.trim()
         val len = n.codePointCount(0, n.length)
         return if (len < 1 || len > 20 || n.any { it.isISOControl() }) "昵称需为 1-20 个字符，不能包含控制字符" else null
     }
 
-    /** Blank is fine (no email). */
-    fun email(raw: String): String? {
-        val e = raw.trim()
-        if (e.isEmpty()) return null
-        return if (e.length > 254 || !EMAIL.matches(e)) "邮箱格式不正确" else null
-    }
-
-    fun code(raw: String): String? = if (raw.trim().length == 6 && raw.trim().all { it in '0'..'9' }) null else "请输入 6 位数字验证码"
-
     /** Dev server like `10.0.2.2:8080`; blank clears it. */
     fun devServer(raw: String): String? =
         if (raw.isBlank() || Regex("^[A-Za-z0-9.\\-]+(:\\d{1,5})?$").matches(raw.trim())) null else "格式应为 主机:端口，例如 10.0.2.2:8080"
+}
+
+/** Invite codes and identity codes are pasted from chats; both come out trimmed, and blank ones are refused. */
+internal object JoinValidation {
+    fun invite(raw: String): String? = if (raw.trim().isEmpty()) "请填写邀请码" else null
+
+    /** An identity code is the 43-character Base64url token the server issued. */
+    fun identity(raw: String): String? =
+        if (Regex("^[A-Za-z0-9_-]{43}$").matches(raw.trim())) null else "身份码不正确，请完整粘贴"
 }

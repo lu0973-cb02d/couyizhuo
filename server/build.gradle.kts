@@ -34,7 +34,6 @@ dependencies {
     implementation("io.ktor:ktor-serialization-kotlinx-json:$ktorVersion")
     implementation("io.ktor:ktor-server-status-pages:$ktorVersion")
     implementation("org.xerial:sqlite-jdbc:3.50.3.0")
-    implementation("org.eclipse.angus:angus-mail:2.0.3")
     implementation("ch.qos.logback:logback-classic:1.5.18")
 
     testImplementation(kotlin("test-junit5"))

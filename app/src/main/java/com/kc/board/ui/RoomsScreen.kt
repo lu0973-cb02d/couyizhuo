@@ -450,8 +450,8 @@ fun RoomsScreen(onBack: () -> Unit) {
                         if (internet) {
                             val user = account
                             if (!serverSet) RoomSecondary("设置联机服务器", { accountSheet = true })
-                            else if (user == null) RoomSecondary("登录 / 注册联网账号", { accountSheet = true })
-                            else RoomDetail("已登录：" + user.nickname + "（" + user.username + "），房间里显示这个昵称。")
+                            else if (user == null) RoomSecondary("加入服务器（联网账号）", { accountSheet = true })
+                            else RoomDetail("已加入：" + user.nickname + "，房间里显示这个昵称。")
                         }
                     }
                     val joining = state.phase == RoomPhase.JOINING || onlineBusy

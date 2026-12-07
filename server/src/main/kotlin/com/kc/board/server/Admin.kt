@@ -37,8 +37,7 @@ private val log = LoggerFactory.getLogger("admin")
     val rooms: RoomStatsDto?,
     val port: Int,
     val adminPort: Int,
-    val mail: Boolean,
-    val inviteOnly: Boolean,
+    val auth: String,
 )
 
 /** Constant-time check of a presented maintenance token against the configured SHA-256. */
@@ -95,8 +94,7 @@ fun Route.adminRoutes(
                     rooms = hub?.stats(),
                     port = settings.port,
                     adminPort = settings.adminPort,
-                    mail = settings.smtp != null,
-                    inviteOnly = !settings.inviteCode.isNullOrBlank(),
+                    auth = "invite",
                 )
             )
         }

@@ -361,7 +361,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--serial", required=True)
     parser.add_argument("--output", required=True, type=Path)
-    parser.add_argument("--package", default="com.kc.board.android")
+    parser.add_argument("--package", default="com.kc.board.oss")
     parser.add_argument("--probe-jar", type=Path, help="reuse one on-device UIAutomator process; build using build-tree-probe.sh")
     parser.add_argument("--suite", choices=("local", "chess", "bluetooth", "all"), default="local")
     parser.add_argument("--reset-emulator-app", action="store_true",

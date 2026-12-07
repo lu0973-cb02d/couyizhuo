@@ -1,6 +1,6 @@
 # 构建与设备验证
 
-项目的 Android 应用 ID 为 `com.kc.board.android`，版本为 `1.5.0`（10500）。Android 6.0（API 23）为最低版本，编译与目标 API 为 36。`shared` 同时生成 Android 库和可在 Windows、Linux、macOS 的 Java 17+ 环境使用的 JVM 库。
+项目的 Android 应用 ID 为 `com.kc.board.oss`，版本为 `1.6.0`（10600）。1.5.0 使用的应用 ID 是 `com.kc.board.android`，1.6.0 起开源版改为 `com.kc.board.oss`（旧版需卸载后重装，见 README）。Android 6.0（API 23）为最低版本，编译与目标 API 为 36。`shared` 同时生成 Android 库和可在 Windows、Linux、macOS 的 Java 17+ 环境使用的 JVM 库。
 
 ## 开发机
 
@@ -78,7 +78,7 @@ python3 scripts/package-arm-apks.py --help
 ```sh
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-adb shell am instrument -w com.kc.board.android.test/com.kc.board.qa.DeviceChecks
+adb shell am instrument -w com.kc.board.oss.test/com.kc.board.qa.DeviceChecks
 ```
 
 验证 APK 文件和签名时可执行以下命令。

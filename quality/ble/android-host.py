@@ -42,7 +42,7 @@ def run():
             source = project / "quality/android-board-audit.py"
             module = importlib.util.module_from_spec(spec := importlib.util.spec_from_file_location("boardphone", source))
             spec.loader.exec_module(module)
-            phone = module.Phone(serial, out / "ui", "com.kc.board.android")
+            phone = module.Phone(serial, out / "ui", "com.kc.board.oss")
             if opts.tree_probe:
                 phone.start_probe(opts.tree_probe)
             phone.click("完成")
@@ -51,7 +51,7 @@ def run():
             host_log = out / "android-instrument.txt"
             logs.append(host_log.open("wb"))
             host = subprocess.Popen(["adb", "-s", serial, "shell", "am", "instrument", "-w", "-r", "-e", "part", "bleHost",
-                                     "com.kc.board.android.test/com.kc.board.qa.DeviceChecks"], stdout=logs[-1], stderr=subprocess.STDOUT)
+                                     "com.kc.board.oss.test/com.kc.board.qa.DeviceChecks"], stdout=logs[-1], stderr=subprocess.STDOUT)
             until = time.monotonic() + 100
             while True:
                 raw = host_log.read_text(encoding="utf-8", errors="replace")

@@ -3,23 +3,10 @@ package com.kc.board.server
 import java.io.File
 import java.util.Properties
 
-data class SmtpSettings(
-    val host: String,
-    val port: Int,
-    val user: String?,
-    val password: String?,
-    val from: String,
-    /** One of "starttls", "ssl", "none". */
-    val security: String,
-)
-
+/** Attempts per IP at joining / importing an identity (right or wrong): [joinBurst] at once, then [joinPerHour] per hour. */
 data class RateSettings(
-    val ipBurst: Int = 20,
-    val ipPerMinute: Double = 20.0,
-    val userBurst: Int = 8,
-    val userPerMinute: Double = 4.0,
-    val forgotBurst: Int = 3,
-    val forgotPerHour: Double = 3.0,
+    val joinBurst: Int = 10,
+    val joinPerHour: Double = 10.0,
 )
 
 data class WsSettings(
@@ -41,17 +28,27 @@ data class Settings(
     val keyPassword: String = "",
     val dbPath: String = "data/kboard.db",
     val logLevel: String = "INFO",
-    val smtp: SmtpSettings? = null,
     val rate: RateSettings = RateSettings(),
     val ws: WsSettings = WsSettings(),
-    /** When non-blank, registration requires this invite code. */
-    val inviteCode: String? = null,
+    /** The invite code players join with (`join.invite_code`). Required: see [requireInviteCode]. */
+    val inviteCode: String = "",
     /** Extra TLS port for maintenance (0 = off). Admin endpoints need [adminTokenSha256] on every port. */
     val adminPort: Int = 0,
     /** Hex SHA-256 of the maintenance token; blank disables `/admin`. The token itself never lives on the server. */
     val adminTokenSha256: String = "",
 ) {
+    /** The server refuses to start without an invite code: otherwise anybody could walk in. */
+    fun requireInviteCode() {
+        require(inviteCode.isNotBlank()) { "未设置邀请码：请在 server.conf 里配置 join.invite_code（或环境变量 KBOARD_JOIN_INVITE_CODE），没有邀请码不会启动" }
+        // The placeholder of server.conf.example is public: a server left on it would let anybody in.
+        require(!inviteCode.trim().equals(PLACEHOLDER_INVITE, ignoreCase = true)) { "邀请码还是示例里的 $PLACEHOLDER_INVITE：请改成你自己的（重新运行 install.sh 会自动生成）" }
+        require(inviteCode.trim().length >= MIN_INVITE_LENGTH) { "邀请码太短：join.invite_code 至少 $MIN_INVITE_LENGTH 个字符（install.sh 会生成 12 位）" }
+    }
+
     companion object {
+        const val MIN_INVITE_LENGTH = 8
+        const val PLACEHOLDER_INVITE = "CHANGE_ME"
+
         /**
          * Reads a properties file (optional) and lets environment variables override it.
          * Key `tls.keystore_password` maps to env `KBOARD_TLS_KEYSTORE_PASSWORD`.
@@ -77,20 +74,6 @@ data class Settings(
 
             val d = Settings()
             val ksPass = str("tls.keystore_password") ?: ""
-            val smtpHost = str("smtp.host")
-            val smtpFrom = str("smtp.from")
-            val smtp = if (smtpHost != null && smtpFrom != null) {
-                SmtpSettings(
-                    host = smtpHost,
-                    port = int("smtp.port", 587),
-                    user = str("smtp.user"),
-                    password = str("smtp.password"),
-                    from = smtpFrom,
-                    security = (str("smtp.security") ?: "starttls").lowercase().also {
-                        require(it in setOf("starttls", "ssl", "none")) { "smtp.security 只能是 starttls / ssl / none" }
-                    },
-                )
-            } else null
             val port = int("port", d.port)
             require(port in 1..65535) { "port 超出范围" }
             return Settings(
@@ -102,14 +85,9 @@ data class Settings(
                 keyPassword = str("tls.key_password") ?: ksPass,
                 dbPath = str("db.path") ?: d.dbPath,
                 logLevel = (str("log.level") ?: d.logLevel).uppercase(),
-                smtp = smtp,
                 rate = RateSettings(
-                    ipBurst = int("rate.ip_burst", d.rate.ipBurst),
-                    ipPerMinute = dbl("rate.ip_per_minute", d.rate.ipPerMinute),
-                    userBurst = int("rate.user_burst", d.rate.userBurst),
-                    userPerMinute = dbl("rate.user_per_minute", d.rate.userPerMinute),
-                    forgotBurst = int("rate.forgot_burst", d.rate.forgotBurst),
-                    forgotPerHour = dbl("rate.forgot_per_hour", d.rate.forgotPerHour),
+                    joinBurst = int("rate.join_burst", d.rate.joinBurst),
+                    joinPerHour = dbl("rate.join_per_hour", d.rate.joinPerHour),
                 ),
                 ws = WsSettings(
                     maxFrameBytes = long("ws.max_frame_bytes", d.ws.maxFrameBytes),
@@ -120,7 +98,7 @@ data class Settings(
                     maxConnections = int("ws.max_connections", d.ws.maxConnections),
                     maxPerUser = int("ws.max_per_user", d.ws.maxPerUser),
                 ),
-                inviteCode = str("register.invite_code"),
+                inviteCode = str("join.invite_code") ?: "",
                 adminPort = int("admin.port", d.adminPort).also { require(it == 0 || it in 1..65535) { "admin.port 无效" } },
                 adminTokenSha256 = (str("admin.token_sha256") ?: "").lowercase().also {
                     require(it.isEmpty() || it.matches(Regex("[0-9a-f]{64}"))) { "admin.token_sha256 必须是 64 位十六进制" }

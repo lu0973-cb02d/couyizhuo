@@ -438,11 +438,12 @@ class DeviceChecks : Instrumentation() {
     private fun partyOnline() {
         val tag = "netparty" + SystemClock.elapsedRealtimeNanos()
         val profiles = listOf(PrivateProfile(targetContext, tag + "a"), PrivateProfile(targetContext, tag + "b"))
-        val suffix = (SystemClock.elapsedRealtimeNanos() % 100000).toString()
+        val invite = args.getString("invite") ?: "qa-invite-code"
         profiles.forEachIndexed { i, p ->
             com.kc.board.online.ServerConfig.setDevServer(p, "10.0.2.2:8080")
             kotlinx.coroutines.runBlocking {
-                com.kc.board.online.AccountApi.register(p, "qa${i}u$suffix", "pass-word-$suffix", if (i == 0) "东家" else "西家", "", "")
+                // The dev server (fresh database) runs with join.invite_code=<-e invite value>; nicknames must be unique there.
+                com.kc.board.online.AccountApi.join(p, invite, if (i == 0) "东家" else "西家")
             }
         }
         val (a, b) = main { profiles.map { PartyController(it) } }

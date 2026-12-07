@@ -106,7 +106,7 @@ class PartyController internal constructor(context: Context) {
     /** Internet: asks the server for a new ledger and joins it. Needs a signed-in account. */
     fun createOnline(title: String, mode: LedgerMode, chips: Int) {
         if (busy()) return
-        if (AccountStore.token(context).isNullOrEmpty()) { state = state.copy(message = "请先登录联网账号"); return }
+        if (AccountStore.token(context).isNullOrEmpty()) { state = state.copy(message = "请先加入服务器（设置 › 联机服务器）"); return }
         reset()
         state = PartyState(phase = PartyPhase.CONNECTING, link = PartyLink.INTERNET, message = "正在创建联机账本…")
         val id = generation
@@ -127,7 +127,7 @@ class PartyController internal constructor(context: Context) {
     fun joinOnline(code: String) {
         if (busy()) return
         if (!code.matches(CODE)) { state = state.copy(message = "请输入 4 位账本码"); return }
-        if (AccountStore.token(context).isNullOrEmpty()) { state = state.copy(message = "请先登录联网账号"); return }
+        if (AccountStore.token(context).isNullOrEmpty()) { state = state.copy(message = "请先加入服务器（设置 › 联机服务器）"); return }
         reset()
         state = PartyState(phase = PartyPhase.CONNECTING, link = PartyLink.INTERNET, code = code, message = "正在查找账本…")
         val id = generation

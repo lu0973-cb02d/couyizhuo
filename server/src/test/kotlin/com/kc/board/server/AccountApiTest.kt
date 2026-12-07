@@ -6,79 +6,121 @@ import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class AccountApiTest {
     @Test
-    fun registerLoginMeLogout() = runApi {
-        val reg = register("小明_01", extra = ""","nickname":"明明","email":"a@b.com"""")
-        assertEquals(HttpStatusCode.Created, reg.status)
-        val token = json(reg)["token"]!!.jsonPrimitive.content
+    fun joinMeLogout() = runApi {
+        val r = join("明明")
+        assertEquals(HttpStatusCode.Created, r.status)
+        val j = json(r)
+        val token = j["token"]!!.jsonPrimitive.content
         assertTrue(token.length >= 43) // 32 bytes as base64url
+        assertEquals("明明", j["user"]!!.let { (it as kotlinx.serialization.json.JsonObject)["nickname"]!!.jsonPrimitive.content })
 
         val me = json(get("/me", token))
-        assertEquals("小明_01", me["username"]!!.jsonPrimitive.content)
         assertEquals("明明", me["nickname"]!!.jsonPrimitive.content)
-        assertEquals("a@b.com", me["email"]!!.jsonPrimitive.content)
-
-        val t2 = loginToken("小明_01")
-        assertEquals(HttpStatusCode.OK, get("/me", t2).status)
+        assertTrue(me["username"]!!.jsonPrimitive.content.startsWith("u")) // generated, never shown
+        assertNull(me["email"])
 
         assertEquals(HttpStatusCode.OK, post("/logout", "{}", token).status)
         assertEquals(HttpStatusCode.Unauthorized, get("/me", token).status)
         assertEquals("unauthorized", errorCode(get("/me", token)))
-        // The other session is unaffected.
-        assertEquals(HttpStatusCode.OK, get("/me", t2).status)
+    }
+
+    @Test
+    fun healthAdvertisesInviteAuth() = runApi {
+        assertEquals("invite", json(get("/health"))["auth"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun oldAccountEndpointsAreGone() = runApi {
+        for (p in listOf("/register", "/login", "/forgot", "/reset", "/password")) {
+            assertEquals(HttpStatusCode.NotFound, post(p, "{}").status, p)
+        }
+    }
+
+    @Test
+    fun passwordColumnCanNeverLogIn() = runApi {
+        joinToken("alice01")
+        val u = env.db.listMembers().single()
+        assertEquals(Database.NO_PASSWORD, env.db.findUserById(u.id)!!.pwdHash)
     }
 
     @Test
     fun tokensAreStoredHashedOnly() = runApi {
-        val token = registerToken("alice01")
+        val token = joinToken("alice01")
         assertNotNull(env.db.findSession(AuthService.sha256Hex(token), env.now.get()))
         assertNull(env.db.findSession(token, env.now.get()))
     }
 
     @Test
-    fun wrongCredentialsAreIndistinguishable() = runApi {
-        registerToken("alice01")
-        val bad = login("alice01", "wrong-password")
-        val unknown = login("nobody", "wrong-password")
-        assertEquals(HttpStatusCode.Unauthorized, bad.status)
-        assertEquals(HttpStatusCode.Unauthorized, unknown.status)
-        assertEquals(bad.bodyAsText(), unknown.bodyAsText())
-        assertEquals("bad_credentials", errorCode(bad))
+    fun wrongOrMissingInviteIsRejected() = runApi {
+        val bad = join("alice01", "wrong-code")
+        assertEquals(HttpStatusCode.Forbidden, bad.status)
+        assertEquals("bad_invite", errorCode(bad))
+        assertEquals("bad_invite", errorCode(join("alice01", null)))
+        assertEquals("bad_invite", errorCode(join("alice01", "")))
+        assertEquals("bad_invite", errorCode(join("alice01", TEST_INVITE + "x")))
+        assertEquals("bad_invite", errorCode(join("alice01", TEST_INVITE.dropLast(1))))
+        assertEquals(0, env.db.countUsers())
+        // Surrounding spaces from a paste are fine.
+        assertEquals(HttpStatusCode.Created, join("alice01", "  $TEST_INVITE ").status)
     }
 
     @Test
-    fun usernameIsCaseInsensitiveUnique() = runApi {
-        registerToken("Alice")
-        val dup = register("aLICE")
+    fun serverWithoutAnInviteCodeLetsNobodyIn() = runApi(settings = testSettings(inviteCode = "")) {
+        assertEquals("bad_invite", errorCode(join("alice01", "")))
+        assertEquals("bad_invite", errorCode(join("alice01", "anything")))
+    }
+
+    @Test
+    fun startingWithoutAnInviteCodeIsRefused() {
+        val none = Settings.from { null }
+        assertEquals("", none.inviteCode)
+        assertFailsWith<IllegalArgumentException> { none.requireInviteCode() }
+        assertFailsWith<IllegalArgumentException> { Settings.from { if (it == "join.invite_code") "   " else null }.requireInviteCode() }
+        assertFailsWith<IllegalArgumentException> { Settings.from { if (it == "join.invite_code") "short" else null }.requireInviteCode() }
+        // The example config's placeholder is public knowledge.
+        assertFailsWith<IllegalArgumentException> { Settings.from { if (it == "join.invite_code") "CHANGE_ME" else null }.requireInviteCode() }
+        assertFailsWith<IllegalArgumentException> { Settings.from { if (it == "join.invite_code") " change_me " else null }.requireInviteCode() }
+        val ok = Settings.from { if (it == "join.invite_code") "Abcdefgh2345" else null }
+        ok.requireInviteCode()
+        assertEquals("Abcdefgh2345", ok.inviteCode)
+    }
+
+    @Test
+    fun nicknamesAreUniqueIgnoringCase() = runApi {
+        val a = joinToken("Alice")
+        val dup = join("aLICE")
         assertEquals(HttpStatusCode.Conflict, dup.status)
-        assertEquals("username_taken", errorCode(dup))
-        // Login works with any casing.
-        assertEquals(HttpStatusCode.OK, login("ALICE").status)
+        assertEquals("nickname_taken", errorCode(dup))
+        assertEquals("nickname_taken", errorCode(join(" ALICE ")))
+        val b = joinToken("Bobby")
+        // Renaming obeys the same rule, but keeping your own name (or changing its case) is fine.
+        assertEquals("nickname_taken", errorCode(post("/me", """{"nickname":"alice"}""", b)))
+        assertEquals(HttpStatusCode.OK, post("/me", """{"nickname":"ALICE"}""", a).status)
+        assertEquals("Carol", json(post("/me", """{"nickname":"Carol"}""", b))["nickname"]!!.jsonPrimitive.content)
+        // The freed name can be taken.
+        assertEquals(HttpStatusCode.Created, join("Bobby").status)
     }
 
     @Test
     fun invalidInputsAreRejected() = runApi {
-        assertEquals("invalid_username", errorCode(register("a")))
-        assertEquals("invalid_username", errorCode(register("a".repeat(21))))
-        assertEquals("invalid_username", errorCode(register("bad name")))
-        assertEquals("invalid_username", errorCode(register("x;drop")))
-        assertEquals("invalid_password", errorCode(register("alice01", "short")))
-        assertEquals("invalid_password", errorCode(register("alice01", "p".repeat(65))))
-        assertEquals("invalid_email", errorCode(register("alice01", extra = ""","email":"nope"""")))
-        assertEquals("invalid_nickname", errorCode(register("alice01", extra = ""","nickname":"${"n".repeat(21)}"""")))
-        assertEquals(HttpStatusCode.BadRequest, post("/register", "not json").status)
-        assertEquals("bad_request", errorCode(post("/login", "[1,2]")))
-        assertEquals(HttpStatusCode.PayloadTooLarge, post("/login", """{"username":"${"x".repeat(20000)}"}""").status)
-        // Nothing was created by any of the above.
-        assertEquals(HttpStatusCode.Unauthorized, login("alice01").status)
-        // Minimum and maximum valid shapes are accepted.
-        assertEquals(HttpStatusCode.Created, register("ab", "12345678").status)
-        assertEquals(HttpStatusCode.Created, register("a".repeat(20), "p".repeat(64)).status)
+        assertEquals("invalid_nickname", errorCode(join("")))
+        assertEquals("invalid_nickname", errorCode(join("   ")))
+        assertEquals("invalid_nickname", errorCode(join("n".repeat(21))))
+        assertEquals("invalid_nickname", errorCode(join("bad\u0007name")))
+        assertEquals(HttpStatusCode.BadRequest, post("/join", "not json").status)
+        assertEquals("bad_request", errorCode(post("/join", "[1,2]")))
+        assertEquals(HttpStatusCode.PayloadTooLarge, post("/join", """{"nickname":"${"x".repeat(20000)}"}""").status)
+        assertEquals(0, env.db.countUsers())
+        assertEquals(HttpStatusCode.Created, join("n".repeat(20)).status)
+        assertEquals(HttpStatusCode.Created, join("甲").status)
     }
 
     @Test
@@ -93,29 +135,27 @@ class AccountApiTest {
 
     @Test
     fun updateProfile() = runApi {
-        val t = registerToken("alice01", extra = ""","email":"a@b.com"""")
+        val t = joinToken("alice01")
         val up = json(post("/me", """{"nickname":"  爱丽丝 ","avatar":7}""", t))
         assertEquals("爱丽丝", up["nickname"]!!.jsonPrimitive.content)
         assertEquals(7, up["avatar"]!!.jsonPrimitive.int)
-        assertEquals("a@b.com", up["email"]!!.jsonPrimitive.content) // untouched
         assertEquals("invalid_avatar", errorCode(post("/me", """{"avatar":999}""", t)))
-        assertEquals("invalid_email", errorCode(post("/me", """{"email":"zzz"}""", t)))
-        // Empty string clears the email.
-        val cleared = json(post("/me", """{"email":""}""", t))
-        assertEquals("null", cleared["email"].toString())
+        // An old client that still sends an email is ignored, nothing is stored.
+        assertEquals(HttpStatusCode.OK, post("/me", """{"email":"a@b.com"}""", t).status)
+        assertNull(env.db.findUserById(env.db.listMembers().single().id)!!.email)
         assertEquals(HttpStatusCode.Unauthorized, post("/me", "{}").status)
     }
 
     @Test
     fun photoTravelsWithTheAccount() = runApi {
-        val t = registerToken("alice02")
+        val t = joinToken("alice02")
         assertEquals("null", json(get("/me", t))["photo"].toString())
         val photo = testPhoto()
         assertTrue(com.kc.board.net.Avatars.valid(photo))
         val up = json(post("/me", "{\"photo\":\"$photo\"}", t))
         assertEquals(photo, up["photo"]!!.jsonPrimitive.content)
-        // Another sign-in (another phone) sees the same portrait.
-        val t2 = json(login("alice02"))["token"]!!.jsonPrimitive.content
+        // Another phone that took the identity over sees the same portrait.
+        val t2 = json(importIdentity(t))["token"]!!.jsonPrimitive.content
         assertEquals(photo, json(get("/me", t2))["photo"]!!.jsonPrimitive.content)
         // Untouched by other edits; refused when it is not a small JPEG; cleared by "".
         assertEquals(photo, json(post("/me", """{"nickname":"爱丽丝"}""", t))["photo"]!!.jsonPrimitive.content)
@@ -132,56 +172,92 @@ class AccountApiTest {
     }
 
     @Test
-    fun changePasswordRevokesOtherSessions() = runApi {
-        val t1 = registerToken("alice01")
-        val t2 = loginToken("alice01")
-        assertEquals("wrong_password", errorCode(post("/password", """{"oldPassword":"nope-nope","newPassword":"newpassword1"}""", t2)))
-        assertEquals("invalid_password", errorCode(post("/password", """{"oldPassword":"password123","newPassword":"x"}""", t2)))
-        assertEquals(HttpStatusCode.OK, post("/password", """{"oldPassword":"password123","newPassword":"newpassword1"}""", t2).status)
-        assertEquals(HttpStatusCode.Unauthorized, get("/me", t1).status)
-        assertEquals(HttpStatusCode.OK, get("/me", t2).status)
-        assertEquals(HttpStatusCode.Unauthorized, login("alice01", "password123").status)
-        assertEquals(HttpStatusCode.OK, login("alice01", "newpassword1").status)
+    fun identityCodeMovesTheIdentityToAnotherPhone() = runApi {
+        val t = joinToken("alice01")
+        val imp = importIdentity(t)
+        assertEquals(HttpStatusCode.OK, imp.status)
+        val j = json(imp)
+        assertEquals(t, j["token"]!!.jsonPrimitive.content) // the identity code is the token itself
+        assertEquals("alice01", (j["user"] as kotlinx.serialization.json.JsonObject)["nickname"]!!.jsonPrimitive.content)
+        assertEquals(1, env.db.countUsers()) // the same member, not a new one
+        // Pasted with spaces around it is fine; garbage is not.
+        assertEquals(HttpStatusCode.OK, importIdentity("  $t\n").status)
+        val bad = importIdentity("x".repeat(43))
+        assertEquals(HttpStatusCode.Forbidden, bad.status)
+        assertEquals("bad_identity", errorCode(bad))
+        assertEquals("bad_identity", errorCode(importIdentity("x".repeat(500))))
+        // A new phone can also keep using it after the first phone logs out (same token is revoked, though).
+        post("/logout", "{}", t)
+        assertEquals("bad_identity", errorCode(importIdentity(t)))
     }
 
     @Test
-    fun sessionsExpireAfter90DaysAndSlideWhenUsed() = runApi {
-        val t = registerToken("alice01")
+    fun tokensNeverExpire() = runApi {
+        val t = joinToken("alice01")
+        assertEquals(AuthService.NEVER, json(join("bob01"))["expiresAt"]!!.jsonPrimitive.content.toLong())
         val day = 24L * 3600 * 1000
-        env.advance(60 * day)
-        assertEquals(HttpStatusCode.OK, get("/me", t).status) // renews the expiry
-        env.advance(60 * day)
-        assertEquals(HttpStatusCode.OK, get("/me", t).status) // 120 days after creation, still valid
-        env.advance(91 * day)
-        assertEquals(HttpStatusCode.Unauthorized, get("/me", t).status)
+        env.advance(400 * day)
+        assertEquals(HttpStatusCode.OK, get("/me", t).status)
+        env.advance(3000 * day)
+        assertEquals(HttpStatusCode.OK, get("/me", t).status)
     }
 
     @Test
-    fun inviteCodeIsEnforcedWhenConfigured() = runApi(settings = testSettings(inviteCode = "secret-code")) {
-        assertEquals(HttpStatusCode.Forbidden, register("alice01").status)
-        assertEquals("bad_invite", errorCode(register("alice01", extra = ""","inviteCode":"wrong"""")))
-        assertEquals(HttpStatusCode.Created, register("alice01", extra = ""","inviteCode":"secret-code"""").status)
+    fun oldExpiringTokensBecomePermanentWhenUsed() = runApi {
+        val t = joinToken("alice01")
+        val hash = AuthService.sha256Hex(t)
+        val uid = env.db.listMembers().single().id
+        // A session as 1.5.0 wrote it: expires in 90 days.
+        env.db.deleteSession(hash)
+        env.db.insertSession(hash, uid, env.now.get(), env.now.get() + 90L * 24 * 3600 * 1000)
+        assertEquals(HttpStatusCode.OK, get("/me", t).status)
+        assertEquals(AuthService.NEVER, env.db.findSession(hash, env.now.get())!!.expiresAt)
+        env.advance(1000L * 24 * 3600 * 1000)
+        assertEquals(HttpStatusCode.OK, get("/me", t).status)
     }
 
     @Test
-    fun registerIsRateLimitedPerIp() = runApi(
-        settings = testSettings(rate = RateSettings(ipBurst = 3, ipPerMinute = 0.001, userBurst = 100, userPerMinute = 100.0)),
+    fun removedMemberLosesTheIdentityAtOnce() = runApi {
+        val a = joinToken("Alice")
+        val b = joinToken("Bobby")
+        val alice = env.db.findMembersByNickname("alice").single()
+        assertTrue(env.db.removeMember(alice.id))
+        assertEquals(HttpStatusCode.Unauthorized, get("/me", a).status)
+        assertEquals("bad_identity", errorCode(importIdentity(a)))
+        assertEquals(HttpStatusCode.OK, get("/me", b).status) // others are unaffected
+        assertEquals(listOf("Bobby"), env.db.listMembers().map { it.nickname })
+        assertEquals(HttpStatusCode.Created, join("Alice").status) // the name is free again, as a new person
+        assertTrue(!env.db.removeMember(alice.id))
+    }
+
+    @Test
+    fun membersListShowsLastActivity() = runApi {
+        val t = joinToken("Alice")
+        env.advance(3_600_000)
+        get("/me", t)
+        env.advance(3_600_000)
+        val m = env.db.listMembers().single()
+        assertEquals("Alice", m.nickname)
+        assertEquals(1_700_000_000_000L, m.createdAt)
+        assertEquals(1_700_000_000_000L + 3_600_000, m.lastActive)
+    }
+
+    @Test
+    fun joinAttemptsAreRateLimitedPerIp() = runApi(
+        settings = testSettings(rate = RateSettings(joinBurst = 10, joinPerHour = 10.0)),
     ) {
-        repeat(3) { assertEquals(HttpStatusCode.Created, register("user$it").status) }
-        val r = register("user9")
+        // Wrong guesses count as well as right ones.
+        repeat(10) { assertEquals(HttpStatusCode.Forbidden, join("guess$it", "wrong-$it").status) }
+        val r = join("guess99", "wrong-99")
         assertEquals(HttpStatusCode.TooManyRequests, r.status)
         assertEquals("rate_limited", errorCode(r))
-        assertTrue(json(r)["message"]!!.jsonPrimitive.content.contains("频繁"))
-    }
-
-    @Test
-    fun loginIsRateLimitedPerUsername() = runApi(
-        settings = testSettings(rate = RateSettings(ipBurst = 1000, ipPerMinute = 1000.0, userBurst = 3, userPerMinute = 0.001)),
-    ) {
-        repeat(3) { assertEquals(HttpStatusCode.Unauthorized, login("victim", "wrong-pass-$it").status) }
-        assertEquals(HttpStatusCode.TooManyRequests, login("VICTIM", "wrong-pass-9").status)
-        // Another username is not affected.
-        assertEquals(HttpStatusCode.Unauthorized, login("someoneelse", "x1234567").status)
+        // Even the right code is refused now, and so is identity import.
+        assertEquals("rate_limited", errorCode(join("real")))
+        assertEquals("rate_limited", errorCode(importIdentity("x".repeat(43))))
+        assertEquals(0, env.db.countUsers())
+        // One hour later the bucket has refilled by ten attempts.
+        env.advance(3_600_000)
+        assertEquals(HttpStatusCode.Created, join("real").status)
     }
 
     @Test
@@ -200,9 +276,14 @@ class AccountApiTest {
 
     @Test
     fun profileEditsAreRateLimited() = runApi {
-        val t = registerToken("alice03")
+        val t = joinToken("alice03")
         repeat(10) { assertEquals(HttpStatusCode.OK, post("/me", """{"avatar":${it % 8}}""", t).status) }
         assertEquals("rate_limited", errorCode(post("/me", """{"avatar":1}""", t)))
         assertEquals(HttpStatusCode.OK, get("/me", t).status)
+    }
+
+    @Test
+    fun differentIdentitiesGetDifferentTokens() = runApi {
+        assertNotEquals(joinToken("a1"), joinToken("a2"))
     }
 }

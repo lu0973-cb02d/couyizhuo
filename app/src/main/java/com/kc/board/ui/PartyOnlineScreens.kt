@@ -48,7 +48,7 @@ internal fun partyLinkLabel(link: PartyLink) = when (link) {
 }
 
 private fun partyLinkHelp(link: PartyLink, serverSet: Boolean) = when (link) {
-    PartyLink.INTERNET -> if (serverSet) "各自用手机网络，需要登录联网账号"
+    PartyLink.INTERNET -> if (serverSet) "各自用手机网络，需要先加入服务器"
         else "可选功能：需要自己部署的凑一桌服务器，点「创建」或「加入」时可填写"
     PartyLink.LAN -> "大家连同一个 Wi-Fi 或热点，不需要账号，开账本的手机要一直开着"
     PartyLink.BLE -> "手机靠近即可，不需要账号"

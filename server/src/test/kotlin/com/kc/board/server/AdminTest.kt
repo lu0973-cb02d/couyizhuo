@@ -33,7 +33,7 @@ class AdminTest {
             runApi(settings = testSettings().copy(adminTokenSha256 = hash), gateway = hub) {
                 assertEquals(404, client.get("/admin/status").status.value)
                 assertEquals(404, client.get("/admin/status") { header("X-Admin-Token", "wrong") }.status.value)
-                val alice = registerToken("alice01")
+                val alice = joinToken("alice01")
                 val code = json(post("/rooms", """{"game":"GOMOKU","seats":2}""", alice))["code"]!!.jsonPrimitive.content
                 val status = client.get("/admin/status") { header("X-Admin-Token", token) }
                 assertEquals(200, status.status.value)

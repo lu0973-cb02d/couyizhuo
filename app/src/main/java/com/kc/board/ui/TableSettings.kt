@@ -294,7 +294,7 @@ private fun ProfileCard(editor: ImageEditor) {
                 Text(name, color = p.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 Text(
-                    user?.let { "已登录 · " + it.username } ?: if (onlineConfigured()) "未登录 · 登录后可进入联网房间" else "本机资料",
+                    user?.let { "已加入 · " + it.nickname } ?: if (onlineConfigured()) "未加入 · 用邀请码加入后可进入联网房间" else "本机资料",
                     color = p.mutedInk, fontSize = 12.sp, maxLines = 1,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )

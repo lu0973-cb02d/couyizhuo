@@ -10,7 +10,7 @@ import sys
 import time
 
 
-PACKAGE = "com.kc.board.android"
+PACKAGE = "com.kc.board.oss"
 RUNNER = PACKAGE + ".test/com.kc.board.qa.DeviceChecks"
 
 

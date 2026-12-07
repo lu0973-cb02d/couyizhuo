@@ -5,7 +5,7 @@ import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
-/** Token and signed-in user, in `kboard-account` (excluded from backups). The password is never stored. */
+/** Token and signed-in user, in `kboard-account` (excluded from backups). The token is the identity itself (the "identity code"); it is cleared only by leaving this identity. */
 internal object AccountStore {
     private const val FILE = "kboard-account"
     private val flow = MutableStateFlow<OnlineUser?>(null)
@@ -27,7 +27,7 @@ internal object AccountStore {
         if (p.getString("token", null) == null || !p.contains("userId")) return null
         return OnlineUser(
             p.getLong("userId", 0), p.getString("username", "") ?: "", p.getString("nickname", "") ?: "",
-            p.getInt("avatar", 0), p.getString("email", null), p.getString("photo", null),
+            p.getInt("avatar", 0), p.getString("photo", null),
         )
     }
 
@@ -47,7 +47,7 @@ internal object AccountStore {
         prefs(context).edit()
             .putString("token", token).putLong("expiresAt", expiresAt)
             .putLong("userId", user.id).putString("username", user.username).putString("nickname", user.nickname)
-            .putInt("avatar", user.avatar).putString("email", user.email).putString("photo", user.photo)
+            .putInt("avatar", user.avatar).putString("photo", user.photo)
             .apply()
         loaded = true
         flow.value = user
@@ -58,7 +58,7 @@ internal object AccountStore {
         val p = prefs(context)
         if (p.getString("token", null) == null) return
         p.edit().putLong("userId", user.id).putString("username", user.username).putString("nickname", user.nickname)
-            .putInt("avatar", user.avatar).putString("email", user.email).putString("photo", user.photo).apply()
+            .putInt("avatar", user.avatar).putString("photo", user.photo).apply()
         loaded = true
         flow.value = user
     }

@@ -46,7 +46,7 @@ tar xzf kboard-server.tar.gz && cd kboard-server && bash install.sh kboard.examp
 - **服务器地址**：`kboard.example.com:8443`（端口不写时默认 8443）；
 - **证书指纹**：安装脚本最后打印的那串 base64（自签证书必须填，App 只信任这把公钥）。
 
-点「测试连接」成功后保存，再注册/登录账号即可。也可以在构建时内置默认服务器，分发给朋友的安装包就不用每人手填：
+点「测试连接」成功后保存，再进入「加入服务器」，填邀请码和昵称即可（邀请码在安装脚本最后打印，也在 `server.conf` 的 `join.invite_code`）。也可以在构建时内置默认服务器，分发给朋友的安装包就不用每人手填：
 
 ```bash
 ./gradlew :app:assembleRelease -Pkboard.server=kboard.example.com:8443 -Pkboard.serverPin=<指纹>
@@ -79,12 +79,12 @@ curl -sk https://127.0.0.1:8443/api/v1/health     # 应返回 {"ok":true,...}
 | 配置 | 说明 |
 | --- | --- |
 | `port` | 监听端口（默认 8443） |
-| `register.invite_code` | 非空时注册必须填邀请码，只给熟人用时建议开启 |
-| `smtp.*` | 配置后才有"邮件找回密码"；不配则找回接口返回"服务器未开启邮件找回" |
-| `rate.*` / `ws.*` | 限速、WebSocket 帧大小/空闲超时/连接数上限 |
+| `join.invite_code` | 必填：玩家加入服务器用的邀请码（至少 8 位，区分大小写），没有它服务器拒绝启动。`install.sh` 自动生成 12 位。想换码改这里再重启，已经加入的人不受影响 |
+| `rate.join_burst` / `rate.join_per_hour` | 每个 IP 尝试加入（邀请码对错都算）或导入身份码的次数，默认一次最多 10 次、每小时补 10 次 |
+| `ws.*` | WebSocket 帧大小/空闲超时/连接数上限 |
 | `admin.port` / `admin.token_sha256` | 可选的只读维护接口（默认关闭）：额外的 TLS 端口和维护令牌的 SHA-256。只提供状态、日志尾部和关闭卡住的房间，不能执行命令、不能读写账号。令牌本身不在服务器上；`admin.token_sha256` 留空即关闭。打包时可用 `KBOARD_ADMIN_SHA256=<令牌的 sha256> KBOARD_ADMIN_PORT=<端口> bash server/deploy/package.sh` 带上。 |
 
-口令类配置也可以用环境变量提供（`KBOARD_` 加大写键名，点换下划线，例如 `KBOARD_SMTP_PASSWORD`），环境变量优先于配置文件。
+口令类配置也可以用环境变量提供（`KBOARD_` 加大写键名，点换下划线，例如 `KBOARD_JOIN_INVITE_CODE`），环境变量优先于配置文件。
 
 ## 5. 日志
 
@@ -109,7 +109,7 @@ ls /opt/kboard/logs/                       # 按天滚动，保留 14 天、总�
   systemctl start kboard-server
   ```
 
-服务器只保存：用户名、密码哈希、可选邮箱、昵称、头像编号、会话令牌哈希、找回验证码哈希；不保存聊天与对局录像。
+服务器只保存：自动生成的内部用户名、昵称、头像、身份令牌哈希；没有密码和邮箱，也不保存聊天与对局录像。
 
 ## 7. 升级与回滚
 
@@ -121,14 +121,20 @@ sudo bash /opt/kboard/upgrade.sh --rollback              # 出问题时换回上
 
 升级会重启服务，在线连接会断开，客户端重连即可。数据库结构由服务启动时自动迁移（`schema_version`）；回滚到更旧的 jar 前，如果新版本改过表结构，请同时恢复升级前的自动备份。
 
-## 8. 重置某个用户的密码
+## 8. 成员管理：查看、移出、换邀请码
 
 ```bash
 sudo -u kboard /usr/bin/java -Dkboard.log.dir=/opt/kboard/logs -jar /opt/kboard/kboard-server.jar \
-  --config /opt/kboard/conf/server.conf reset-password 用户名
+  --config /opt/kboard/conf/server.conf members
+sudo -u kboard /usr/bin/java -Dkboard.log.dir=/opt/kboard/logs -jar /opt/kboard/kboard-server.jar \
+  --config /opt/kboard/conf/server.conf remove-member 昵称
 ```
 
-按提示输入两次新密码（不回显）。该用户所有已登录设备会同时失效，需要用新密码重新登录。
+- `members` 列出编号、昵称、加入时间和最近活跃时间。
+- `remove-member <昵称>`（不分大小写）把某人移出：他的身份立即失效，昵称也释放出来。正在连着的连接会在下次重连时被拒绝。同名的老成员（1.5.0 时期允许重名）可用 `#编号` 指定。
+- 邀请码泄露了：改 `server.conf` 的 `join.invite_code` 再 `systemctl restart kboard-server`，再用 `members` 找出不认识的人 `remove-member` 掉。
+- 身份令牌（App 里的「身份码」）永久有效，泄露了只能由你移出该成员，对方再用新邀请码以新身份加入。
+- 从 1.5.0 服务端升级：先在 `server.conf` 加上 `join.invite_code=…`（旧的 `register.invite_code`、`smtp.*`、`rate.ip_*`、`rate.user_*`、`rate.forgot_*` 不再使用，留着也无害）。数据库不需要迁移，手机上仍保持登录的老账号照常使用，已退出的账号无法再用密码登录。
 
 ## 9. 卸载
 
@@ -152,6 +158,12 @@ java -jar kboard-server.jar --plain --port 9000
 ## 11. 接口速查
 
 HTTP 前缀 `/api/v1`，JSON；错误统一 `{"error":"代码","message":"中文说明"}`。
-`POST /register`、`/login`、`/logout`、`/forgot`、`/reset`、`/password`；`GET|POST /me`；`GET /health`。
-WebSocket：`wss://域名:端口/ws`，握手请求头带 `Authorization: Bearer <登录令牌>`，只收发二进制帧，单帧上限 64KB；
+`POST /join`、`/logout`；`GET|POST /me`；`GET /health`（返回 `auth:"invite"`，App 用它识别邀请码模式的服务器）。
+`POST /join` 有两种形式（都按 IP 限速，每小时 10 次，对错都算）：
+
+- 邀请码加入：`{"inviteCode":"…","nickname":"昵称"}` → 201 `{"token","expiresAt","user"}`。邀请码错 403 `bad_invite`，昵称被占用 409 `nickname_taken`，昵称不合规 400 `invalid_nickname`，过于频繁 429 `rate_limited`。
+- 身份码导入：`{"identityCode":"<身份码>"}` → 200，返回同一个令牌和该成员资料（不新建成员）。身份码无效或已被移出 403 `bad_identity`。身份码就是令牌本身，永不过期。
+
+`/me` 只接受昵称、头像和照片（`nickname`、`avatar`、`photo`）。已删除 `/register`、`/login`、`/forgot`、`/reset`、`/password`。
+WebSocket：`wss://域名:端口/ws`，握手请求头带 `Authorization: Bearer <身份令牌>`，只收发二进制帧，单帧上限 64KB；
 客户端须至少每 30 秒发一条应用层心跳（服务器 60 秒没收到任何消息会断开；服务器每 20 秒发 WebSocket ping）。

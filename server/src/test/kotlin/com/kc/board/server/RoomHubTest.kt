@@ -52,8 +52,8 @@ class RoomHubTest {
         val hub = RoomHub()
         try {
             runApi(gateway = hub) {
-                val alice = registerToken("alice01", extra = ""","nickname":"艾丽丝"""")
-                val bob = registerToken("bobby01", extra = ""","nickname":"鲍勃"""")
+                val alice = joinToken("艾丽丝")
+                val bob = joinToken("鲍勃")
                 val room = createRoom(alice, """{"game":"DOUDIZHU","seats":3,"fill":true,"pace":"FAST"}""")
                 val code = room["code"]!!.jsonPrimitive.content
                 val instance = room["instance"]!!.jsonPrimitive.content
@@ -100,8 +100,8 @@ class RoomHubTest {
         val hub = RoomHub()
         try {
             runApi(gateway = hub) {
-                val watcher = registerToken("watch01")
-                val player = registerToken("player01")
+                val watcher = joinToken("watch01")
+                val player = joinToken("player01")
                 val room = createRoom(player, """{"game":"DOUDIZHU","seats":3,"fill":true,"pace":"FAST"}""")
                 val code = room["code"]!!.jsonPrimitive.content
                 val instance = room["instance"]!!.jsonPrimitive.content
@@ -140,7 +140,7 @@ class RoomHubTest {
         val hub = RoomHub()
         try {
             runApi(gateway = hub) {
-                val alice = registerToken("alice01")
+                val alice = joinToken("alice01")
                 assertEquals(404, get("/rooms/1234", alice).status.value)
                 assertEquals(400, post("/rooms", """{"game":"CHESS","seats":2}""", alice).status.value)
                 assertEquals(400, post("/rooms", """{"game":"DOUDIZHU","seats":4}""", alice).status.value)
@@ -161,7 +161,7 @@ class RoomHubTest {
         val hub = RoomHub(maxRoomsPerUser = 2)
         try {
             runApi(gateway = hub) {
-                val alice = registerToken("alice01")
+                val alice = joinToken("alice01")
                 repeat(2) { assertEquals(200, post("/rooms", """{"game":"GOMOKU","seats":2}""", alice).status.value) }
                 assertEquals(429, post("/rooms", """{"game":"GOMOKU","seats":2}""", alice).status.value)
             }

@@ -99,6 +99,14 @@ if [ -f "$SRC/admin.conf" ]; then
   done < "$SRC/admin.conf"
   echo "已写入维护端口配置（端口 ${ADMIN_PORT:-未设置}）"
 fi
+# Invite code: generated once (12 characters, none of 0/O/1/l/I), kept on later runs.
+if ! grep -q '^join.invite_code=' "$CONF"; then echo 'join.invite_code=' >> "$CONF"; fi
+INVITE="$(sed -n 's/^join.invite_code=//p' "$CONF" | head -1 | tr -d '[:space:]')"
+if [ -z "$INVITE" ] || [ "$INVITE" = "CHANGE_ME" ]; then
+  INVITE="$(LC_ALL=C tr -dc 'A-HJ-NP-Za-km-z2-9' < /dev/urandom | head -c 12 || true)"
+  [ "${#INVITE}" -eq 12 ] || die "生成邀请码失败"
+  sed -i "s|^join.invite_code=.*|join.invite_code=$INVITE|" "$CONF"
+fi
 PASS="$(sed -n 's/^tls.keystore_password=//p' "$CONF" | head -1)"
 [ -n "$PASS" ] && [ "$PASS" != "CHANGE_ME" ] || die "server.conf 里的 tls.keystore_password 无效"
 if [ -f "$KS" ] && [ "$(cat "$BASE/conf/.domain" 2>/dev/null || true)" = "$DOMAIN" ]; then
@@ -171,13 +179,19 @@ cat <<EOF
      $PIN
 
  同一内容保存在 $BASE/conf/spki-pin.txt
- 在 App「设置 › 联机服务器」里填写 $DOMAIN:$PORT 和这串指纹，测试连接后保存。
+ 在 App「设置 › 联机服务器」里填写 $DOMAIN:$PORT 和这串指纹，测试连接后保存，
+ 再进入「加入服务器」，填下面的邀请码和你的昵称。
+------------------------------------------------------------------
+ 邀请码 : $INVITE
+
+ 把「服务器地址 + 证书指纹 + 邀请码」一起发给朋友。邀请码也在 $CONF 的 join.invite_code。
+ 移出某人: kboard-server remove-member <昵称>（成员列表: members），见 server/deploy/README.md 第 8 节。
 ------------------------------------------------------------------
  还需要你手动做的事:
   1. 用域名时，把 $DOMAIN 的 A 记录指向本机公网 IP（直接用 IP 安装可跳过）。
   2. 在云厂商的安全组/防火墙放行入方向 TCP $PORT${ADMIN_PORT:+（维护用再放行 TCP $ADMIN_PORT）}。
   3. $FW_NOTE
- 配置文件: $CONF （权限 600，需要邮件找回/邀请码时在此编辑后 systemctl restart kboard-server）
+ 配置文件: $CONF （权限 600，改邀请码等配置后 systemctl restart kboard-server）
  日志: journalctl -u kboard-server -f    或 $BASE/logs/
 ==================================================================
 EOF

@@ -188,7 +188,7 @@ class LoadTest {
         val until = System.currentTimeMillis() + seconds * 1000
         val threads = mutableListOf<Thread>()
         repeat(tables) { t ->
-            val tokens = (0 until 3).map { i -> post("/register", """{"username":"ld${run}t${t}u$i","password":"password123"}""")["token"]!! }
+            val tokens = (0 until 3).map { i -> post("/join", """{"inviteCode":"${System.getenv("KBOARD_LOAD_INVITE") ?: ""}","nickname":"压测${run}t${t}u$i"}""")["token"]!! }
             val room = post("/rooms", """{"game":"DOUDIZHU","seats":3,"fill":true,"pace":"FAST"}""", tokens[0])
             val party = post("/parties", """{"title":"压测$t","mode":"CHIPS","chips":100000}""", tokens[0])
             val code = room["code"]!!; val instance = room["instance"]!!

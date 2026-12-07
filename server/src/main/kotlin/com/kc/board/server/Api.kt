@@ -20,9 +20,7 @@ import io.ktor.server.routing.routing
 import io.ktor.server.websocket.WebSockets
 import io.ktor.util.AttributeKey
 import io.ktor.utils.io.readRemaining
-import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.io.readByteArray
 import kotlinx.serialization.Serializable
@@ -39,32 +37,21 @@ val ApiJson = Json {
     encodeDefaults = true
 }
 
-@Serializable data class RegisterReq(
-    val username: String = "",
-    val password: String = "",
-    val nickname: String? = null,
-    val email: String? = null,
+/** Join with the invite code and a nickname, or take over an identity with [identityCode] (from another phone). */
+@Serializable data class JoinReq(
     val inviteCode: String? = null,
+    val nickname: String? = null,
+    val identityCode: String? = null,
 )
 
-@Serializable data class LoginReq(val username: String = "", val password: String = "")
-
 /** [photo]: null leaves it, "" removes it, otherwise the portrait the apps exchange ("j" + Base64 JPEG). */
-@Serializable data class UpdateMeReq(val nickname: String? = null, val avatar: Int? = null, val email: String? = null,
-                                     val photo: String? = null)
-
-@Serializable data class ChangePasswordReq(val oldPassword: String = "", val newPassword: String = "")
-
-@Serializable data class ForgotReq(val username: String = "")
-
-@Serializable data class ResetReq(val username: String = "", val code: String = "", val newPassword: String = "")
+@Serializable data class UpdateMeReq(val nickname: String? = null, val avatar: Int? = null, val photo: String? = null)
 
 @Serializable data class UserDto(
     val id: Long,
     val username: String,
     val nickname: String,
     val avatar: Int,
-    val email: String?,
     val createdAt: Long,
     val photo: String? = null,
 )
@@ -75,19 +62,16 @@ val ApiJson = Json {
 
 @Serializable data class ErrorResp(val error: String, val message: String)
 
-@Serializable data class HealthResp(val ok: Boolean = true, val apiVersion: Int = 1, val connections: Int = 0)
+@Serializable data class HealthResp(val ok: Boolean = true, val apiVersion: Int = 1, val connections: Int = 0, val auth: String = "invite")
 
-fun UserRow.toDto() = UserDto(id, username, nickname, avatar, email, createdAt, photo)
+fun UserRow.toDto() = UserDto(id, username, nickname, avatar, createdAt, photo)
 
-/** Everything the server needs, injected so tests can swap the clock, mailer and gateway. */
+/** Everything the server needs, injected so tests can swap the clock and gateway. */
 class ServerDeps(
     val settings: Settings,
     val db: Database,
     val gateway: Gateway,
-    val hasher: PasswordHasher = PasswordHasher(),
-    val mailer: Mailer? = settings.smtp?.let(::SmtpMailer),
     val clock: () -> Long = System::currentTimeMillis,
-    val mailDispatcher: CoroutineDispatcher = Dispatchers.IO,
     val startedAt: Long = System.currentTimeMillis(),
 )
 
@@ -115,7 +99,7 @@ fun Application.kboardModule(deps: ServerDeps) {
     val settings = deps.settings
     val limiter = RateLimiter(deps.clock)
     val wsLimiter = RateLimiter()
-    val auth = AuthService(deps.db, deps.hasher, settings, deps.mailer != null, limiter, deps.clock)
+    val auth = AuthService(deps.db, settings, limiter, deps.clock)
     val connections = Connections(settings.ws.maxConnections, settings.ws.maxPerUser)
 
     install(ContentNegotiation) { json(ApiJson) }
@@ -148,14 +132,13 @@ fun Application.kboardModule(deps: ServerDeps) {
         route("/api/v1") {
             get("/health") { call.respond(HealthResp(connections = connections.count())) }
 
-            post("/register") {
-                val r = call.receiveJson<RegisterReq>()
-                val s = io { auth.register(call.ip(), r.username, r.password, r.nickname, r.email, r.inviteCode) }
-                call.respond(HttpStatusCode.Created, s.toResp())
-            }
-            post("/login") {
-                val r = call.receiveJson<LoginReq>()
-                call.respond(io { auth.login(call.ip(), r.username, r.password) }.toResp())
+            post("/join") {
+                val r = call.receiveJson<JoinReq>()
+                if (!r.identityCode.isNullOrBlank()) {
+                    call.respond(io { auth.importIdentity(call.ip(), r.identityCode) }.toResp())
+                } else {
+                    call.respond(HttpStatusCode.Created, io { auth.join(call.ip(), r.inviteCode, r.nickname) }.toResp())
+                }
             }
             post("/logout") {
                 val ctx = call.requireAuth()
@@ -168,36 +151,9 @@ fun Application.kboardModule(deps: ServerDeps) {
                 // Each edit may carry an 11 KB portrait and is one SQLite write.
                 if (!limiter.tryAcquire("me:${ctx.user.id}", 10, 0.2)) throw ApiException(HttpStatusCode.TooManyRequests, "rate_limited", "修改太频繁，请稍后再试")
                 val r = call.receiveJson<UpdateMeReq>()
-                val updated = io { auth.updateProfile(ctx, r.nickname, r.avatar, r.email, r.photo) }
+                val updated = io { auth.updateProfile(ctx, r.nickname, r.avatar, r.photo) }
                 (deps.gateway as? RoutingGateway)?.parties?.portraitChanged(updated)
                 call.respond(updated.toDto())
-            }
-            post("/password") {
-                val ctx = call.requireAuth()
-                val r = call.receiveJson<ChangePasswordReq>()
-                io { auth.changePassword(ctx, call.ip(), r.oldPassword, r.newPassword) }
-                call.respond(OkResp(message = "密码已修改，其他设备已退出登录"))
-            }
-            post("/forgot") {
-                val r = call.receiveJson<ForgotReq>()
-                val mail = io { auth.forgot(call.ip(), r.username) }
-                if (mail != null) {
-                    val mailer = deps.mailer
-                    // Sent in the background so response timing does not reveal whether the user exists.
-                    call.application.launch(deps.mailDispatcher) {
-                        try {
-                            mailer?.send(mail.to, mail.subject, mail.body)
-                        } catch (e: Exception) {
-                            log.warn("sending reset mail failed: {}", e.toString())
-                        }
-                    }
-                }
-                call.respond(OkResp(message = "如果该账号绑定了邮箱，验证码已发送，10 分钟内有效"))
-            }
-            post("/reset") {
-                val r = call.receiveJson<ResetReq>()
-                io { auth.reset(call.ip(), r.username, r.code, r.newPassword) }
-                call.respond(OkResp(message = "密码已重置，请重新登录"))
             }
         }
         val routing = deps.gateway as? RoutingGateway

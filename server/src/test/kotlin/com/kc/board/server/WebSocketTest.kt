@@ -23,7 +23,7 @@ class WebSocketTest {
         val events = CopyOnWriteArrayList<String>()
         val closed = CountDownLatch(1)
         override fun open(session: ClientSession) {
-            events.add("open:${session.username}:${session.nickname}:${session.avatar}")
+            events.add("open:${session.nickname}:${session.avatar}")
         }
         override fun binary(session: ClientSession, bytes: ByteArray) {
             events.add("bin:${bytes.size}")
@@ -42,7 +42,7 @@ class WebSocketTest {
             client.webSocket("/ws", request = { header(HttpHeaders.Authorization, "Bearer not-a-token") }) { }
         }
         // Logged-out tokens do not work either.
-        val t = registerToken("alice01")
+        val t = joinToken("alice01")
         post("/logout", "{}", t)
         assertFailsWith<Exception> {
             client.webSocket("/ws", request = { header(HttpHeaders.Authorization, "Bearer $t") }) { }
@@ -53,7 +53,7 @@ class WebSocketTest {
     fun authenticatedEchoAndGatewayLifecycle() {
         val gw = RecordingGateway()
         runApi(gateway = gw) {
-            val t = registerToken("alice01", extra = ""","nickname":"艾丽丝"""")
+            val t = joinToken("艾丽丝")
             client.webSocket("/ws", request = { header(HttpHeaders.Authorization, "Bearer $t") }) {
                 val payload = byteArrayOf(1, 2, 3, 4, 5)
                 send(Frame.Binary(true, payload))
@@ -62,13 +62,13 @@ class WebSocketTest {
                 close()
             }
             assertTrue(gw.closed.await(5, TimeUnit.SECONDS))
-            assertEquals(listOf("open:alice01:艾丽丝:0", "bin:5", "close"), gw.events.toList())
+            assertEquals(listOf("open:艾丽丝:0", "bin:5", "close"), gw.events.toList())
         }
     }
 
     @Test
     fun echoGatewayEchoes() = runApi {
-        val t = registerToken("alice01")
+        val t = joinToken("alice01")
         client.webSocket("/ws", request = { header(HttpHeaders.Authorization, "Bearer $t") }) {
             send(Frame.Binary(true, "hello".toByteArray()))
             assertEquals("hello", String(withTimeout(5000) { incoming.receive() }.readBytes()))
@@ -79,7 +79,7 @@ class WebSocketTest {
     fun oversizedFrameIsRejected() {
         val gw = RecordingGateway()
         runApi(gateway = gw) {
-            val t = registerToken("alice01")
+            val t = joinToken("alice01")
             client.webSocket("/ws", request = { header(HttpHeaders.Authorization, "Bearer $t") }) {
                 send(Frame.Binary(true, ByteArray(100 * 1024)))
                 val reason = withTimeout(5000) { closeReason.await() }
@@ -92,7 +92,7 @@ class WebSocketTest {
 
     @Test
     fun frameJustUnderLimitIsAccepted() = runApi {
-        val t = registerToken("alice01")
+        val t = joinToken("alice01")
         client.webSocket("/ws", request = { header(HttpHeaders.Authorization, "Bearer $t") }) {
             send(Frame.Binary(true, ByteArray(60 * 1024)))
             assertEquals(60 * 1024, withTimeout(5000) { incoming.receive() }.readBytes().size)
@@ -101,7 +101,7 @@ class WebSocketTest {
 
     @Test
     fun textFramesAreRefused() = runApi {
-        val t = registerToken("alice01")
+        val t = joinToken("alice01")
         client.webSocket("/ws", request = { header(HttpHeaders.Authorization, "Bearer $t") }) {
             send(Frame.Text("hi"))
             val reason = withTimeout(5000) { closeReason.await() }
@@ -113,7 +113,7 @@ class WebSocketTest {
     fun messageRateLimitClosesTheConnection() = runApi(
         settings = testSettings(ws = WsSettings(msgBurst = 5, msgPerSecond = 0.001)),
     ) {
-        val t = registerToken("alice01")
+        val t = joinToken("alice01")
         client.webSocket("/ws", request = { header(HttpHeaders.Authorization, "Bearer $t") }) {
             repeat(20) { runCatching { send(Frame.Binary(true, byteArrayOf(1))) } }
             val reason = withTimeout(5000) { closeReason.await() }
@@ -125,7 +125,7 @@ class WebSocketTest {
     fun idleConnectionsAreClosed() = runApi(
         settings = testSettings(ws = WsSettings(idleSeconds = 1)),
     ) {
-        val t = registerToken("alice01")
+        val t = joinToken("alice01")
         client.webSocket("/ws", request = { header(HttpHeaders.Authorization, "Bearer $t") }) {
             val reason = withTimeout(8000) { closeReason.await() }
             assertEquals(CloseReason.Codes.GOING_AWAY.code, reason?.code)
@@ -136,7 +136,7 @@ class WebSocketTest {
     fun quietConnectionsThatSpokeStayOpen() = runApi(
         settings = testSettings(ws = WsSettings(idleSeconds = 1)),
     ) {
-        val t = registerToken("alice01")
+        val t = joinToken("alice01")
         client.webSocket("/ws", request = { header(HttpHeaders.Authorization, "Bearer $t") }) {
             send(Frame.Binary(true, byteArrayOf(1, 2, 3, 4)))
             // A spectator or an open ledger may say nothing for minutes; only the first message is due.
@@ -149,7 +149,7 @@ class WebSocketTest {
     fun perUserCapClosesTheOldestConnection() = runApi(
         settings = testSettings(ws = WsSettings(maxPerUser = 1)),
     ) {
-        val t = registerToken("alice01")
+        val t = joinToken("alice01")
         client.webSocket("/ws", request = { header(HttpHeaders.Authorization, "Bearer $t") }) {
             val first = this
             Thread.sleep(300) // let the first connection register on the server
@@ -174,7 +174,7 @@ class WebSocketTest {
             override fun close(session: ClientSession) {}
         }
         runApi(gateway = gw) {
-            val t = registerToken("alice01")
+            val t = joinToken("alice01")
             client.webSocket("/ws", request = { header(HttpHeaders.Authorization, "Bearer $t") }) {
                 assertEquals(1, withTimeout(5000) { incoming.receive() }.readBytes()[0].toInt())
                 assertEquals(2, withTimeout(5000) { incoming.receive() }.readBytes()[0].toInt())

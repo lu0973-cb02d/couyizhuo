@@ -4,53 +4,28 @@ import io.ktor.http.HttpStatusCode
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
-import java.util.concurrent.Semaphore
 
 data class AuthContext(val user: UserRow, val tokenHash: String)
 
+/** [expiresAt] is [AuthService.NEVER]: identity tokens do not expire (the owner revokes them with `remove-member`). */
 data class IssuedSession(val token: String, val expiresAt: Long, val user: UserRow)
 
-/** A reset mail the caller should deliver (asynchronously). */
-data class PendingMail(val to: String, val subject: String, val body: String)
-
-/** Account logic. All methods block; call them from an IO dispatcher. */
+/** Identity logic for the invite-code build. All methods block; call them from an IO dispatcher. */
 class AuthService(
     private val db: Database,
-    private val hasher: PasswordHasher,
     private val settings: Settings,
-    private val mailEnabled: Boolean,
     private val limiter: RateLimiter,
     private val clock: () -> Long,
 ) {
     private val random = SecureRandom()
 
-    /** Limits concurrent PBKDF2 runs so a burst of logins cannot starve the 2-core box. */
-    private val hashSlots = Semaphore(2)
-
-    private fun <T> hashing(block: () -> T): T {
-        hashSlots.acquire()
-        try {
-            return block()
-        } finally {
-            hashSlots.release()
-        }
-    }
-
     // ---- rate limiting ---------------------------------------------------------------------
 
-    private fun tooMany(): ApiException = ApiException(HttpStatusCode.TooManyRequests, "rate_limited", "请求过于频繁，请稍后再试")
-
-    private fun limit(action: String, ip: String, username: String?) {
+    /** Every join / identity-import attempt of an IP counts, right or wrong: at most [RateSettings.joinPerHour] per hour. */
+    private fun limitJoin(ip: String) {
         val r = settings.rate
-        if (!limiter.tryAcquire("$action:ip:$ip", r.ipBurst, r.ipPerMinute / 60.0)) throw tooMany()
-        if (username != null) {
-            val key = "$action:user:${username.trim().lowercase().take(64)}"
-            val ok = if (action == "forgot") {
-                limiter.tryAcquire(key, r.forgotBurst, r.forgotPerHour / 3600.0)
-            } else {
-                limiter.tryAcquire(key, r.userBurst, r.userPerMinute / 60.0)
-            }
-            if (!ok) throw tooMany()
+        if (!limiter.tryAcquire("join:ip:$ip", r.joinBurst, r.joinPerHour / 3600.0)) {
+            throw ApiException(HttpStatusCode.TooManyRequests, "rate_limited", "尝试次数过多，请稍后再试")
         }
     }
 
@@ -59,10 +34,8 @@ class AuthService(
     private fun issue(user: UserRow): IssuedSession {
         val raw = ByteArray(32).also(random::nextBytes)
         val token = Base64.getUrlEncoder().withoutPadding().encodeToString(raw)
-        val now = clock()
-        val exp = now + SESSION_TTL_MS
-        db.insertSession(sha256Hex(token), user.id, now, exp)
-        return IssuedSession(token, exp, user)
+        db.insertSession(sha256Hex(token), user.id, clock(), NEVER)
+        return IssuedSession(token, NEVER, user)
     }
 
     fun authenticate(token: String): AuthContext? {
@@ -70,109 +43,61 @@ class AuthService(
         val hash = sha256Hex(token)
         val now = clock()
         val s = db.findSession(hash, now) ?: return null
-        if (now - s.lastUsed > TOUCH_INTERVAL_MS) db.touchSession(hash, now, now + SESSION_TTL_MS)
+        // Sessions of 1.5.0 still carry an expiry: make them permanent on first use.
+        if (s.expiresAt != NEVER || now - s.lastUsed > TOUCH_INTERVAL_MS) db.touchSession(hash, now)
         return AuthContext(s.user, hash)
     }
 
     fun logout(ctx: AuthContext) = db.deleteSession(ctx.tokenHash)
 
-    // ---- account flows ---------------------------------------------------------------------
+    // ---- joining ---------------------------------------------------------------------------
 
-    fun register(ip: String, username: String, password: String, nickname: String?, email: String?, invite: String?): IssuedSession {
-        limit("register", ip, username)
-        val invCode = settings.inviteCode
-        if (invCode != null && !MessageDigest.isEqual(invCode.toByteArray(), (invite ?: "").toByteArray())) {
-            throw ApiException(HttpStatusCode.Forbidden, "bad_invite", "邀请码不正确")
-        }
-        val name = Validation.username(username)
-        Validation.password(password)
-        val nick = nickname?.takeIf { it.isNotBlank() }?.let(Validation::nickname) ?: name
-        val mail = email?.let(Validation::email)
-        val hash = hashing { hasher.hash(password) }
-        val user = db.createUser(name, hash, mail, nick, clock())
-            ?: throw ApiException(HttpStatusCode.Conflict, "username_taken", "用户名已被占用")
+    private fun inviteMatches(given: String?): Boolean {
+        val expected = settings.inviteCode.trim()
+        if (expected.isEmpty()) return false // fail closed: a server without a code lets nobody in
+        val sha = MessageDigest.getInstance("SHA-256")
+        val a = sha.digest(expected.toByteArray(Charsets.UTF_8))
+        val b = sha.digest((given ?: "").trim().toByteArray(Charsets.UTF_8))
+        return MessageDigest.isEqual(a, b) // constant time; hashing first hides the length too
+    }
+
+    /** Joins with the server's invite code and a nickname (unique per server, case-insensitive). */
+    fun join(ip: String, inviteCode: String?, nickname: String?): IssuedSession {
+        limitJoin(ip)
+        if (!inviteMatches(inviteCode)) throw ApiException(HttpStatusCode.Forbidden, "bad_invite", "邀请码不正确")
+        val nick = Validation.nickname(nickname ?: "")
+        val user = db.createMember(newUsername(), nick, clock())
+            ?: throw ApiException(HttpStatusCode.Conflict, "nickname_taken", "这个昵称已被占用，换一个吧")
         return issue(user)
     }
 
-    fun login(ip: String, username: String, password: String): IssuedSession {
-        limit("login", ip, username)
-        val user = db.findUserByName(username.trim())
-        val ok = hashing {
-            if (user == null) {
-                hasher.verifyDummy(password)
-                false
-            } else {
-                hasher.verify(password, user.pwdHash)
-            }
-        }
-        if (!ok || user == null) throw ApiException(HttpStatusCode.Unauthorized, "bad_credentials", "用户名或密码错误")
-        if (hasher.needsRehash(user.pwdHash)) db.updatePassword(user.id, hashing { hasher.hash(password) })
-        return issue(user)
+    /** Takes over an existing identity from its identity code (the token itself); the member stays the same. */
+    fun importIdentity(ip: String, identityCode: String): IssuedSession {
+        limitJoin(ip)
+        val token = identityCode.trim()
+        val ctx = authenticate(token)
+            ?: throw ApiException(HttpStatusCode.Forbidden, "bad_identity", "身份码无效，或这个身份已被移出")
+        return IssuedSession(token, NEVER, ctx.user)
     }
 
-    fun updateProfile(ctx: AuthContext, nickname: String?, avatar: Int?, email: String?, photo: String? = null): UserRow {
+    private fun newUsername(): String = "u" + ByteArray(6).also(random::nextBytes).joinToString("") { "%02x".format(it) }
+
+    // ---- profile ---------------------------------------------------------------------------
+
+    fun updateProfile(ctx: AuthContext, nickname: String?, avatar: Int?, photo: String? = null): UserRow {
         val u = ctx.user
         val nick = nickname?.let(Validation::nickname) ?: u.nickname
         val av = avatar?.let(Validation::avatar) ?: u.avatar
-        val mail = if (email == null) u.email else Validation.email(email)
         val pic = when (photo) { null -> u.photo; "" -> null; else -> Validation.photo(photo) }
-        db.updateProfile(u.id, nick, av, mail, pic)
+        if (!db.updateProfile(u.id, nick, av, pic)) {
+            throw ApiException(HttpStatusCode.Conflict, "nickname_taken", "这个昵称已被占用，换一个吧")
+        }
         return db.findUserById(u.id)!!
     }
 
-    fun changePassword(ctx: AuthContext, ip: String, oldPassword: String, newPassword: String) {
-        limit("password", ip, ctx.user.username)
-        Validation.password(newPassword)
-        val ok = hashing { hasher.verify(oldPassword, ctx.user.pwdHash) }
-        if (!ok) throw ApiException(HttpStatusCode.Forbidden, "wrong_password", "旧密码不正确")
-        db.updatePassword(ctx.user.id, hashing { hasher.hash(newPassword) })
-        db.deleteSessionsOfUser(ctx.user.id, keepTokenHash = ctx.tokenHash)
-    }
-
-    /**
-     * Starts a password recovery. Returns the mail to send, or null when nothing is to be sent
-     * (unknown user or no email); callers must answer identically in both cases.
-     */
-    fun forgot(ip: String, username: String): PendingMail? {
-        if (!mailEnabled) throw ApiException(HttpStatusCode.ServiceUnavailable, "mail_disabled", "服务器未开启邮件找回")
-        limit("forgot", ip, username)
-        val user = db.findUserByName(username.trim()) ?: return null
-        val email = user.email ?: return null
-        val code = "%06d".format(random.nextInt(1_000_000))
-        db.putResetCode(user.id, codeHash(user.id, code), clock() + RESET_TTL_MS)
-        return PendingMail(
-            to = email,
-            subject = "凑一桌 · Fill the Table 密码找回验证码",
-            body = "你的验证码是 $code，10 分钟内有效。\n如果这不是你本人的操作，请忽略这封邮件。",
-        )
-    }
-
-    fun reset(ip: String, username: String, code: String, newPassword: String) {
-        limit("reset", ip, username)
-        Validation.password(newPassword)
-        val invalid = ApiException(HttpStatusCode.BadRequest, "invalid_code", "验证码错误或已失效")
-        val user = db.findUserByName(username.trim()) ?: throw invalid
-        val row = db.getResetCode(user.id) ?: throw invalid
-        if (row.expiresAt < clock() || row.attempts >= MAX_RESET_ATTEMPTS) {
-            db.deleteResetCode(user.id)
-            throw invalid
-        }
-        // Count the attempt first so a crash or race cannot give extra guesses.
-        db.bumpResetAttempts(user.id)
-        val given = codeHash(user.id, code.trim())
-        if (!MessageDigest.isEqual(given.toByteArray(), row.codeHash.toByteArray())) {
-            if (row.attempts + 1 >= MAX_RESET_ATTEMPTS) db.deleteResetCode(user.id)
-            throw invalid
-        }
-        db.resetPassword(user.id, hashing { hasher.hash(newPassword) })
-    }
-
-    private fun codeHash(userId: Long, code: String) = sha256Hex("$userId:$code")
-
     companion object {
-        const val SESSION_TTL_MS = 90L * 24 * 3600 * 1000
-        const val RESET_TTL_MS = 10L * 60 * 1000
-        const val MAX_RESET_ATTEMPTS = 5
+        /** Expiry stored for identity tokens. */
+        const val NEVER = Long.MAX_VALUE
         private const val TOUCH_INTERVAL_MS = 10L * 60 * 1000
 
         fun sha256Hex(s: String): String =

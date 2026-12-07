@@ -11,7 +11,9 @@ import kotlin.system.exitProcess
 
 private const val USAGE = """用法:
   kboard-server [--config <server.conf>] [--plain] [--port <端口>]   启动服务
-  kboard-server [--config <server.conf>] reset-password <用户名>     交互式重置某用户密码并吊销其全部登录
+  kboard-server [--config <server.conf>] members                     列出所有成员（昵称、加入时间、最近活跃）
+  kboard-server [--config <server.conf>] remove-member <昵称>        把某人移出服务器，他的身份立即失效（昵称不分大小写；
+                                                                     遇到同名的老成员可用 #<编号>，编号见 members）
   kboard-server --help
 
   --plain   开发模式：不用 TLS，只监听 127.0.0.1（默认端口 8080，可用 --port 改）
@@ -48,7 +50,8 @@ fun main(args: Array<String>) {
     applyLogLevel(settings.logLevel)
 
     when (argv.firstOrNull()) {
-        "reset-password" -> resetPassword(settings, argv.getOrNull(1) ?: fail("缺少用户名\n$USAGE"))
+        "members" -> listMembers(settings)
+        "remove-member" -> removeMember(settings, argv.getOrNull(1) ?: fail("缺少昵称\n$USAGE"))
         null -> run(settings, plain, portOverride)
         else -> fail("未知参数: ${argv.first()}\n$USAGE")
     }
@@ -70,6 +73,11 @@ private fun applyLogLevel(level: String) {
 
 private fun run(settings: Settings, plain: Boolean, portOverride: Int?) {
     val log = org.slf4j.LoggerFactory.getLogger("main")
+    try {
+        settings.requireInviteCode()
+    } catch (e: IllegalArgumentException) {
+        fail(e.message ?: "邀请码未设置")
+    }
     val db = Database(settings.dbPath)
     val deps = ServerDeps(settings, db, gateway = RoutingGateway(RoomHub(), PartyHub(db)))
     val port = portOverride ?: if (plain && settings.port == Settings().port) 8080 else settings.port
@@ -117,26 +125,36 @@ private fun run(settings: Settings, plain: Boolean, portOverride: Int?) {
     server.start(wait = true)
 }
 
-private fun resetPassword(settings: Settings, username: String) {
-    val console = System.console()
-    fun ask(prompt: String): String =
-        if (console != null) String(console.readPassword(prompt) ?: fail("已取消"))
+private fun formatTime(ms: Long): String =
+    java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(java.time.ZoneId.systemDefault())
+        .format(java.time.Instant.ofEpochMilli(ms))
+
+private fun listMembers(settings: Settings) {
+    Database(settings.dbPath).use { db ->
+        val members = db.listMembers()
+        if (members.isEmpty()) println("还没有成员。")
         else {
-            System.err.print(prompt)
-            readlnOrNull() ?: fail("已取消")
+            println("编号	昵称	加入时间	最近活跃")
+            members.forEach { println("${it.id}	${it.nickname}	${formatTime(it.createdAt)}	${formatTime(it.lastActive)}") }
+            println("共 ${members.size} 人。")
         }
-    val db = Database(settings.dbPath)
-    db.use {
-        val user = db.findUserByName(username.trim()) ?: fail("用户不存在: $username")
-        val p1 = ask("新密码（8-64 位）: ")
-        val p2 = ask("再输入一次: ")
-        if (p1 != p2) fail("两次输入不一致")
-        try {
-            Validation.password(p1)
-        } catch (e: ApiException) {
-            fail(e.message)
+    }
+}
+
+private fun removeMember(settings: Settings, who: String) {
+    Database(settings.dbPath).use { db ->
+        val id = if (who.startsWith("#")) {
+            who.drop(1).toLongOrNull()?.takeIf { n -> db.listMembers().any { it.id == n } } ?: fail("没有这个编号: $who")
+        } else {
+            val found = db.findMembersByNickname(who)
+            when {
+                found.isEmpty() -> fail("没有叫 \"$who\" 的成员（用 members 查看）")
+                found.size > 1 -> fail("有 ${found.size} 个同名成员，请改用编号：" + found.joinToString("、") { "#${it.id}" })
+                else -> found.single().id
+            }
         }
-        db.resetPassword(user.id, PasswordHasher().hash(p1))
-        println("已重置 ${user.username} 的密码，并使其所有已登录设备失效。")
+        val m = db.listMembers().first { it.id == id }
+        if (!db.removeMember(id)) fail("移除失败")
+        println("已移除 ${m.nickname}（编号 ${m.id}），他的身份立即失效。正在连着的连接会在下次重连时被拒绝。")
     }
 }

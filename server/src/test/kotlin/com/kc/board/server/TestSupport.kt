@@ -13,29 +13,25 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.contentType
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
-import kotlinx.coroutines.Dispatchers
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.nio.file.Files
-import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicLong
 
-class SentMail(val to: String, val subject: String, val body: String) {
-    val code: String get() = Regex("\\d{6}").find(body)!!.value
-}
+const val TEST_INVITE = "Test-Invite-42"
 
-/** Test harness: temp-file database, fake clock, fake mailer, cheap password hashing. */
+/** Test harness: temp-file database and a fake clock. */
 class Env(
     val settings: Settings,
     val gateway: Gateway,
-    withMailer: Boolean,
     /** Share one database with a hub built outside (e.g. a PartyHub that looks up accounts). */
     sharedDb: Database? = null,
 ) {
-    val mails = CopyOnWriteArrayList<SentMail>()
     val now = AtomicLong(1_700_000_000_000L)
     private val dbFile = Files.createTempFile("kboard-test", ".db").also { it.toFile().deleteOnExit() }
     val db = sharedDb ?: Database(dbFile.toString())
@@ -43,19 +39,16 @@ class Env(
         settings = settings,
         db = db,
         gateway = gateway,
-        hasher = PasswordHasher(iterations = 1000),
-        mailer = if (withMailer) Mailer { to, subject, body -> mails.add(SentMail(to, subject, body)) } else null,
         clock = { now.get() },
-        mailDispatcher = Dispatchers.Unconfined,
     )
 
     fun advance(ms: Long) = now.addAndGet(ms)
 }
 
 fun testSettings(
-    rate: RateSettings = RateSettings(ipBurst = 1000, ipPerMinute = 1000.0, userBurst = 1000, userPerMinute = 1000.0, forgotBurst = 1000, forgotPerHour = 1000.0),
+    rate: RateSettings = RateSettings(joinBurst = 1000, joinPerHour = 1000.0),
     ws: WsSettings = WsSettings(),
-    inviteCode: String? = null,
+    inviteCode: String = TEST_INVITE,
 ) = Settings(rate = rate, ws = ws, inviteCode = inviteCode)
 
 class Api(val env: Env, val client: HttpClient, val builder: ApplicationTestBuilder) {
@@ -71,17 +64,16 @@ class Api(val env: Env, val client: HttpClient, val builder: ApplicationTestBuil
             if (token != null) header(HttpHeaders.Authorization, "Bearer $token")
         }
 
-    suspend fun register(user: String, pw: String = "password123", extra: String = ""): HttpResponse =
-        post("/register", """{"username":"$user","password":"$pw"$extra}""")
+    /** Joins with the (by default correct) invite code. */
+    suspend fun join(nickname: String, invite: String? = TEST_INVITE): HttpResponse =
+        post("/join", buildJsonObject {
+            if (invite != null) put("inviteCode", invite)
+            put("nickname", nickname)
+        }.toString())
 
-    suspend fun login(user: String, pw: String = "password123"): HttpResponse =
-        post("/login", """{"username":"$user","password":"$pw"}""")
+    suspend fun joinToken(nickname: String): String = json(join(nickname))["token"]!!.jsonPrimitive.content
 
-    suspend fun registerToken(user: String, pw: String = "password123", extra: String = ""): String =
-        json(register(user, pw, extra))["token"]!!.jsonPrimitive.content
-
-    suspend fun loginToken(user: String, pw: String = "password123"): String =
-        json(login(user, pw))["token"]!!.jsonPrimitive.content
+    suspend fun importIdentity(code: String): HttpResponse = post("/join", buildJsonObject { put("identityCode", code) }.toString())
 }
 
 suspend fun json(r: HttpResponse): JsonObject = Json.parseToJsonElement(r.bodyAsText()).jsonObject
@@ -92,11 +84,10 @@ suspend fun errorCode(r: HttpResponse): String? = json(r)["error"]?.jsonPrimitiv
 fun runApi(
     settings: Settings = testSettings(),
     gateway: Gateway = EchoGateway(),
-    withMailer: Boolean = true,
     db: Database? = null,
     block: suspend Api.() -> Unit,
 ) {
-    val env = Env(settings, gateway, withMailer, db)
+    val env = Env(settings, gateway, db)
     try {
         testApplication {
             application { kboardModule(env.deps) }

@@ -22,7 +22,7 @@ data class UserRow(
 
 data class SessionRow(val user: UserRow, val tokenHash: String, val lastUsed: Long, val expiresAt: Long)
 
-data class ResetCodeRow(val userId: Long, val codeHash: String, val expiresAt: Long, val attempts: Int)
+data class MemberRow(val id: Long, val nickname: String, val createdAt: Long, val lastActive: Long)
 
 /**
  * SQLite storage. One shared connection guarded by a lock: with a few dozen users this is
@@ -93,20 +93,60 @@ class Database(path: String) : AutoCloseable {
 
     // ---- users -----------------------------------------------------------------------------
 
-    /** Returns the new user, or null when the username is already taken (case-insensitive). */
-    fun createUser(username: String, pwdHash: String, email: String?, nickname: String, now: Long): UserRow? = locked {
-        if (findUserByName(username) != null) return@locked null
+    /**
+     * Adds a member. The username is generated and never shown; the password column holds a value no
+     * password can hash to ("!"). Returns null when the nickname is taken (case-insensitive).
+     */
+    fun createMember(username: String, nickname: String, now: Long): UserRow? = transaction {
+        if (nicknameTaken(nickname, exceptId = -1)) return@transaction null
         conn.prepareStatement(
-            "INSERT INTO users(username, pwd_hash, email, nickname, avatar, created_at) VALUES (?,?,?,?,0,?)",
+            "INSERT INTO users(username, pwd_hash, email, nickname, avatar, created_at) VALUES (?,?,NULL,?,0,?)",
         ).use { ps ->
             ps.setString(1, username)
-            ps.setString(2, pwdHash)
-            ps.setString(3, email)
-            ps.setString(4, nickname)
-            ps.setLong(5, now)
+            ps.setString(2, NO_PASSWORD)
+            ps.setString(3, nickname)
+            ps.setLong(4, now)
             ps.executeUpdate()
         }
         findUserByName(username)
+    }
+
+    private fun nicknameTaken(nickname: String, exceptId: Long): Boolean {
+        val want = nickname.trim().lowercase()
+        return conn.prepareStatement("SELECT nickname FROM users WHERE id <> ?").use { ps ->
+            ps.setLong(1, exceptId)
+            ps.executeQuery().use { rs ->
+                var hit = false
+                while (!hit && rs.next()) hit = rs.getString(1).trim().lowercase() == want
+                hit
+            }
+        }
+    }
+
+    /** All members with their latest activity (last time a token of theirs was used), oldest first. */
+    fun listMembers(): List<MemberRow> = locked {
+        conn.prepareStatement(
+            "SELECT u.id, u.nickname, u.created_at, COALESCE(MAX(s.last_used), u.created_at) AS active " +
+                "FROM users u LEFT JOIN sessions s ON s.user_id = u.id GROUP BY u.id ORDER BY u.id",
+        ).use { ps ->
+            ps.executeQuery().use { rs ->
+                buildList { while (rs.next()) add(MemberRow(rs.getLong(1), rs.getString(2), rs.getLong(3), rs.getLong(4))) }
+            }
+        }
+    }
+
+    /** Members whose nickname equals [nickname] (case-insensitive). Normally zero or one. */
+    fun findMembersByNickname(nickname: String): List<MemberRow> {
+        val want = nickname.trim().lowercase()
+        return listMembers().filter { it.nickname.trim().lowercase() == want }
+    }
+
+    /** Removes a member: the row goes (sessions cascade), so every token of theirs stops working at once. */
+    fun removeMember(id: Long): Boolean = locked {
+        conn.prepareStatement("DELETE FROM users WHERE id = ?").use { ps ->
+            ps.setLong(1, id)
+            ps.executeUpdate() > 0
+        }
     }
 
     fun findUserByName(username: String): UserRow? = locked {
@@ -123,25 +163,17 @@ class Database(path: String) : AutoCloseable {
         }
     }
 
-    fun updateProfile(id: Long, nickname: String, avatar: Int, email: String?, photo: String?) = locked {
-        conn.prepareStatement("UPDATE users SET nickname=?, avatar=?, email=?, photo=? WHERE id=?").use { ps ->
+    /** Returns false (and changes nothing) when the new nickname belongs to somebody else. */
+    fun updateProfile(id: Long, nickname: String, avatar: Int, photo: String?): Boolean = transaction {
+        if (nicknameTaken(nickname, exceptId = id)) return@transaction false
+        conn.prepareStatement("UPDATE users SET nickname=?, avatar=?, photo=? WHERE id=?").use { ps ->
             ps.setString(1, nickname)
             ps.setInt(2, avatar)
-            ps.setString(3, email)
-            ps.setString(4, photo)
-            ps.setLong(5, id)
+            ps.setString(3, photo)
+            ps.setLong(4, id)
             ps.executeUpdate()
         }
-        Unit
-    }
-
-    fun updatePassword(id: Long, pwdHash: String) = locked {
-        conn.prepareStatement("UPDATE users SET pwd_hash=? WHERE id=?").use { ps ->
-            ps.setString(1, pwdHash)
-            ps.setLong(2, id)
-            ps.executeUpdate()
-        }
-        Unit
+        true
     }
 
     // ---- sessions --------------------------------------------------------------------------
@@ -187,10 +219,11 @@ class Database(path: String) : AutoCloseable {
         }
     }
 
-    fun touchSession(tokenHash: String, now: Long, expiresAt: Long) = locked {
+    /** Marks a token as used now and makes it permanent. */
+    fun touchSession(tokenHash: String, now: Long) = locked {
         conn.prepareStatement("UPDATE sessions SET last_used=?, expires_at=? WHERE token_hash=?").use { ps ->
             ps.setLong(1, now)
-            ps.setLong(2, expiresAt)
+            ps.setLong(2, AuthService.NEVER)
             ps.setString(3, tokenHash)
             ps.executeUpdate()
         }
@@ -255,52 +288,6 @@ class Database(path: String) : AutoCloseable {
         }
     }
 
-    // ---- reset codes -----------------------------------------------------------------------
-
-    fun putResetCode(userId: Long, codeHash: String, expiresAt: Long) = locked {
-        conn.prepareStatement(
-            "INSERT OR REPLACE INTO reset_codes(user_id, code_hash, expires_at, attempts) VALUES (?,?,?,0)",
-        ).use { ps ->
-            ps.setLong(1, userId)
-            ps.setString(2, codeHash)
-            ps.setLong(3, expiresAt)
-            ps.executeUpdate()
-        }
-        Unit
-    }
-
-    fun getResetCode(userId: Long): ResetCodeRow? = locked {
-        conn.prepareStatement("SELECT * FROM reset_codes WHERE user_id=?").use { ps ->
-            ps.setLong(1, userId)
-            ps.executeQuery().use {
-                if (it.next()) ResetCodeRow(it.getLong("user_id"), it.getString("code_hash"), it.getLong("expires_at"), it.getInt("attempts")) else null
-            }
-        }
-    }
-
-    fun bumpResetAttempts(userId: Long) = locked {
-        conn.prepareStatement("UPDATE reset_codes SET attempts = attempts + 1 WHERE user_id=?").use { ps ->
-            ps.setLong(1, userId)
-            ps.executeUpdate()
-        }
-        Unit
-    }
-
-    fun deleteResetCode(userId: Long) = locked {
-        conn.prepareStatement("DELETE FROM reset_codes WHERE user_id=?").use { ps ->
-            ps.setLong(1, userId)
-            ps.executeUpdate()
-        }
-        Unit
-    }
-
-    /** Sets a new password and revokes every session of the user in one transaction. */
-    fun resetPassword(userId: Long, pwdHash: String) = transaction {
-        updatePassword(userId, pwdHash)
-        deleteSessionsOfUser(userId)
-        deleteResetCode(userId)
-    }
-
     override fun close() {
         locked { conn.close() }
     }
@@ -318,6 +305,9 @@ class Database(path: String) : AutoCloseable {
 
     companion object {
         const val MAX_SESSIONS_PER_USER = 20
+
+        /** Stored in pwd_hash of invite-code members: never equals any hash, so password login cannot exist. */
+        const val NO_PASSWORD = "!"
 
         /** Each entry is one schema version; append only, never edit an existing entry. */
         private val MIGRATIONS: List<List<String>> = listOf(

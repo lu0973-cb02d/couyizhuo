@@ -15,7 +15,7 @@ import uuid
 import xml.etree.ElementTree as ET
 from urllib.parse import parse_qs, urlsplit
 
-PACKAGE = "com.kc.board.android"
+PACKAGE = "com.kc.board.oss"
 ACTIVITY = PACKAGE + "/com.kc.board.MainActivity"
 BOUNDS = re.compile(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]")
 CODE = re.compile(r"[0-9]{4}")

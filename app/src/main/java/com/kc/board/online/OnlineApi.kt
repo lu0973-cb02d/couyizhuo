@@ -53,7 +53,8 @@ internal suspend fun OnlineApi.check(server: ServerAddress): String? = withConte
     val request = Request.Builder().url("https://${server.label}/api/v1/health").build()
     try {
         OnlineHttp.build(server).newCall(request).execute().use { resp ->
-            if (resp.isSuccessful) null else "服务器返回 ${resp.code}，请确认地址指向凑一桌服务器"
+            if (resp.isSuccessful) OnlineParsing.healthError(resp.body?.string().orEmpty())
+            else "服务器返回 ${resp.code}，请确认地址指向凑一桌服务器"
         }
     } catch (e: IOException) {
         if (OnlineParsing.isTlsFailure(e)) OnlineParsing.MSG_TLS else OnlineParsing.MSG_NETWORK
@@ -62,15 +63,12 @@ internal suspend fun OnlineApi.check(server: ServerAddress): String? = withConte
 
 /** Account calls on top of [OnlineApi]. */
 internal object AccountApi {
-    private fun credentials(username: String, password: String) =
-        JSONObject().put("username", username.trim()).put("password", password)
-
     /** The portrait this phone and the account last agreed on; see [OnlineParsing.faceAction]. */
     private const val FACE_SYNCED = "avatarSynced"
 
     /**
-     * Signing in brings the account's portrait to this phone; registering leaves no agreed portrait,
-     * so the watcher in KBoardApp uploads this phone's.
+     * Taking over an identity brings its portrait to this phone; joining as a new member leaves no agreed
+     * portrait, so the watcher in KBoardApp uploads this phone's.
      */
     private fun saveSession(context: Context, resp: JSONObject, signIn: Boolean): OnlineUser {
         val user = OnlineParsing.user(resp.getJSONObject("user"))
@@ -115,28 +113,32 @@ internal object AccountApi {
         return user
     }
 
-    suspend fun login(context: Context, username: String, password: String): OnlineUser =
-        saveSession(context, OnlineApi.call(context, "POST", "/login", credentials(username, password), auth = false), signIn = true)
+    /** The server only knows /join when it takes invite codes; an older or private server answers 404 there. */
+    private fun needsPassword(e: OnlineException): OnlineException =
+        if (e.status == 404 || e.status == 405) OnlineException("needs_password", OnlineParsing.MSG_NEEDS_PASSWORD, e.status) else e
 
-    suspend fun register(
-        context: Context, username: String, password: String, nickname: String, email: String, inviteCode: String,
-    ): OnlineUser {
-        val body = credentials(username, password)
-        if (nickname.isNotBlank()) body.put("nickname", nickname.trim())
-        if (email.isNotBlank()) body.put("email", email.trim())
-        if (inviteCode.isNotBlank()) body.put("inviteCode", inviteCode.trim())
-        return saveSession(context, OnlineApi.call(context, "POST", "/register", body, auth = false), signIn = false)
+    /** Joins with the server's invite code under [nickname] (unique on that server). */
+    suspend fun join(context: Context, inviteCode: String, nickname: String): OnlineUser {
+        val body = JSONObject().put("inviteCode", inviteCode.trim()).put("nickname", nickname.trim())
+        val resp = try { OnlineApi.call(context, "POST", "/join", body, auth = false) } catch (e: OnlineException) { throw needsPassword(e) }
+        return saveSession(context, resp, signIn = false)
     }
 
-    /** Best effort: the local session is cleared whatever the server says. */
-    suspend fun logout(context: Context) {
-        try {
-            OnlineApi.call(context, "POST", "/logout", JSONObject())
-        } catch (_: OnlineException) {
-        } finally {
-            AccountStore.clear(context)
-        }
+    /** Takes over the identity of an identity code (made on another phone); this phone then is that member. */
+    suspend fun importIdentity(context: Context, identityCode: String): OnlineUser {
+        val body = JSONObject().put("identityCode", identityCode.trim())
+        val resp = try { OnlineApi.call(context, "POST", "/join", body, auth = false) } catch (e: OnlineException) { throw needsPassword(e) }
+        return saveSession(context, resp, signIn = true)
     }
+
+    /** The identity code to copy, or null when not signed in. It is the token: keep it like a password. */
+    fun identityCode(context: Context): String? = AccountStore.token(context)
+
+    /**
+     * Leaves this identity on this phone only. The server is not told: the identity code stays valid, so
+     * whoever saved it can still come back; the owner ends an identity with `remove-member`.
+     */
+    fun leave(context: Context) = AccountStore.clear(context)
 
     suspend fun refresh(context: Context): OnlineUser {
         val user = OnlineParsing.user(OnlineApi.call(context, "GET", "/me"))
@@ -145,26 +147,9 @@ internal object AccountApi {
         return try { syncFace(context) ?: user } catch (_: OnlineException) { user }
     }
 
-    /** An empty [email] removes the stored address. */
-    suspend fun updateProfile(context: Context, nickname: String, email: String): OnlineUser {
-        val body = JSONObject().put("nickname", nickname.trim()).put("email", email.trim())
-        val user = OnlineParsing.user(OnlineApi.call(context, "POST", "/me", body))
+    suspend fun updateNickname(context: Context, nickname: String): OnlineUser {
+        val user = OnlineParsing.user(OnlineApi.call(context, "POST", "/me", JSONObject().put("nickname", nickname.trim())))
         AccountStore.updateUser(context, user)
         return user
     }
-
-    suspend fun changePassword(context: Context, old: String, new: String): String? =
-        OnlineApi.call(context, "POST", "/password", JSONObject().put("oldPassword", old).put("newPassword", new))
-            .optString("message").takeIf { it.isNotEmpty() }
-
-    suspend fun forgot(context: Context, username: String): String? =
-        OnlineApi.call(context, "POST", "/forgot", JSONObject().put("username", username.trim()), auth = false)
-            .optString("message").takeIf { it.isNotEmpty() }
-
-    suspend fun reset(context: Context, username: String, code: String, newPassword: String): String? =
-        OnlineApi.call(
-            context, "POST", "/reset",
-            JSONObject().put("username", username.trim()).put("code", code.trim()).put("newPassword", newPassword),
-            auth = false,
-        ).optString("message").takeIf { it.isNotEmpty() }
 }

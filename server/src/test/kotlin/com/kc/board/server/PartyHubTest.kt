@@ -57,8 +57,8 @@ class PartyHubTest {
         val hub = RoutingGateway(RoomHub(), parties)
         try {
             runApi(gateway = hub) {
-                val alice = registerToken("alice01", extra = ""","nickname":"艾丽丝"""")
-                val bob = registerToken("bobby01", extra = ""","nickname":"鲍勃"""")
+                val alice = joinToken("艾丽丝")
+                val bob = joinToken("鲍勃")
                 val r = post("/parties", """{"title":"周五局","mode":"CHIPS","chips":500}""", alice)
                 assertEquals(200, r.status.value)
                 val code = json(r)["code"]!!.jsonPrimitive.content
@@ -142,8 +142,8 @@ class PartyHubTest {
         val hub = RoutingGateway(RoomHub(), PartyHub(db, cleaner = null))
         try {
             runApi(gateway = hub, db = db) {
-                val alice = registerToken("alice03")
-                val bob = registerToken("bobby03")
+                val alice = joinToken("alice03")
+                val bob = joinToken("bobby03")
                 val photo = testPhoto()
                 assertEquals(200, post("/me", "{\"photo\":\"$photo\"}", alice).status.value)
                 assertEquals(200, post("/me", """{"avatar":5}""", bob).status.value)
@@ -182,7 +182,7 @@ class PartyHubTest {
         val parties = PartyHub(db, clock = { now }, cleaner = null)
         try {
             runApi(gateway = RoutingGateway(RoomHub(), parties)) {
-                val alice = registerToken("alice01")
+                val alice = joinToken("alice01")
                 client.webSocket("/ws?party=1234", request = { header(HttpHeaders.Authorization, "Bearer $alice") }) {
                     assertTrue(err().contains("不存在"))
                 }

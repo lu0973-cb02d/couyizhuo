@@ -19,28 +19,16 @@ tls.key_alias=kboard
 db.path=/opt/kboard/data/kboard.db
 log.level=INFO
 
-# ---- optional: invite code required to register (leave empty for open registration) ----
-register.invite_code=
-
-# ---- optional: SMTP for password recovery by email. Leave host empty to disable. ----
-smtp.host=
-smtp.port=587
-# starttls | ssl | none
-smtp.security=starttls
-smtp.user=
-smtp.password=
-smtp.from=
+# ---- 邀请码（必填）----
+# 玩家在 App 里填这个邀请码和昵称加入服务器；没有邀请码服务器拒绝启动。install.sh 会生成 12 位并写在这里。
+# 至少 8 个字符，区分大小写。想换邀请码：改这里再重启，已经加入的人不受影响。
+# 把某人移出：kboard-server remove-member <昵称>（成员列表：kboard-server members）。
+join.invite_code=CHANGE_ME
 
 # ---- rate limits (token buckets) ----
-# per IP address, for login/register/password/forgot/reset
-rate.ip_burst=20
-rate.ip_per_minute=20
-# per username
-rate.user_burst=8
-rate.user_per_minute=4
-# password-recovery mails per username
-rate.forgot_burst=3
-rate.forgot_per_hour=3
+# 每个 IP 尝试加入（邀请码对错都算）或导入身份码的次数：一次最多 join_burst 次，之后每小时补 join_per_hour 次
+rate.join_burst=10
+rate.join_per_hour=10
 
 # ---- WebSocket ----
 ws.max_frame_bytes=65536

@@ -17,7 +17,7 @@ from xml.etree import ElementTree as ET
 from PIL import Image, ImageStat
 
 Phone = runpy.run_path(str(Path(__file__).with_name("android-board-audit.py")))["Phone"]
-PACKAGE = "com.kc.board.android"
+PACKAGE = "com.kc.board.oss"
 ACTIVITY = PACKAGE + "/com.kc.board.MainActivity"
 NICKNAME = "NarrowBoardPlayer"
 AVATARS = ["青竹头像", "明月头像", "远山头像", "长川头像", "白鹤头像", "山松头像", "浮云头像", "夜星头像"]

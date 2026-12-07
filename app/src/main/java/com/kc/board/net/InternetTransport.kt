@@ -43,7 +43,7 @@ internal class InternetTransport(
 
     override fun connect(code: String, instance: String) {
         val bearer = token()
-        if (bearer.isNullOrEmpty()) { events.failure("请先登录联网账号"); return }
+        if (bearer.isNullOrEmpty()) { events.failure("请先加入服务器（设置 › 联机服务器）"); return }
         val base = try { ServerConfig.wsBase(context) } catch (e: com.kc.board.online.OnlineException) {
             events.failure(e.message.orEmpty()); return
         }
@@ -71,7 +71,7 @@ internal class InternetTransport(
                 val target = link
                 if (target != null) { post { events.closed(target) }; return }
                 val message = when {
-                    response?.code == 401 -> "登录已过期，请重新登录"
+                    response?.code == 401 -> "这个身份已失效（可能已被服务器主人移出），请重新加入服务器"
                     response?.code == 503 -> "服务器繁忙，请稍后再试"
                     t is SSLException -> com.kc.board.online.OnlineParsing.MSG_TLS
                     else -> com.kc.board.online.OnlineParsing.MSG_NETWORK

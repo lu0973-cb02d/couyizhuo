@@ -52,7 +52,7 @@ def new_phone(args):
     spec = importlib.util.spec_from_file_location("board_audit", Path(__file__).with_name("android-board-audit.py"))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    phone = module.Phone(args.serial, args.output, "com.kc.board.android")
+    phone = module.Phone(args.serial, args.output, "com.kc.board.oss")
     phone.adb = [args.adb, "-s", args.serial]
     return phone
 

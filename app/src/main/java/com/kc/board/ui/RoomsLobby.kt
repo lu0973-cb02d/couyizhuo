@@ -1,5 +1,7 @@
 package com.kc.board.ui
 
+import com.kc.board.net.rematch
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.foundation.layout.Arrangement
@@ -75,7 +77,8 @@ internal fun Lobby(
         state.phase == RoomPhase.JOINING -> "正在与房主同步席位和棋局。"
         deal != null -> "牌局进行中。离线的座位由电脑暂代，重连后自动交还；旁观者可以接替电脑座位。"
         state.endedEarly -> "本局因棋手离线中止。"
-        table?.finished == true -> "本局已结束。可以回看终局，或等待房主开启下一局。"
+        table?.finished == true -> if (state.mySeat >= 0) "本局已结束。双方都点「再来一局」就在原座位开下一局；要换座或改规则，由房主回到等候室。"
+            else "本局已结束。棋手都同意后会在原座位开下一局。"
         state.paused -> "有棋手离线，棋局暂时保留。超过 30 秒后可安排候补棋友接手。"
         table != null -> "棋局进行中。"
         state.mySeat < 0 -> if (state.canTakeSeat) "你正在观战。可以申请上场，空位按申请顺序安排。" else "已加入候补，空位将按申请顺序安排。"
@@ -117,6 +120,13 @@ internal fun Lobby(
             }
         } else if (table != null) {
             RoomPrimary(if (table.finished || state.endedEarly) "查看终局" else if (state.mySeat < 0) "进入观战" else "回到棋盘", onOpen)
+            val rematch = state.rematch()
+            if (rematch != null && rematch.seated) {
+                if (rematch.mine) RoomSecondary("取消再来一局", { controller.setReady(false) })
+                else RoomSecondary(if (rematch.agreed > 0) "再来一局（${rematch.title}）" else "再来一局", {
+                    sound.play(StudioCue.READY_TOGGLED); controller.setReady(true)
+                }, !rematch.absent)
+            }
             if ((table.finished || state.endedEarly) && state.isHost) {
                 RoomSecondary("回到等候室", controller::backToLobby)
             }

@@ -1,5 +1,7 @@
 package com.kc.board.ui
 
+import com.kc.board.net.rematch
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -406,6 +408,8 @@ fun RoomsScreen(onBack: () -> Unit) {
                     seatName = { seat ->
                         state.members.firstOrNull { it.seat == seat }?.let { m -> m.name + if (m.connected) "" else " · 离线" }
                     },
+                    rematch = state.rematch(),
+                    onRematch = controller::setReady,
                 )
             }
         }

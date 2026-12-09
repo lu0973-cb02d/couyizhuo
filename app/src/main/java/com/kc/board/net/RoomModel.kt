@@ -124,3 +124,47 @@ internal fun TableGame.roomTitle(): String = when (this) {
     TableGame.DOUDIZHU -> "斗地主"
     TableGame.HOLDEM -> "德州扑克"
 }
+
+/**
+ * 再来一局 once an online board game is over, as the board's dock and the room page show it. Every seated player
+ * agrees on the board (the room's Ready flag); when all seats have, the moderator starts the next match on the
+ * same seats. A seat that is empty or offline holds it up, so the dock says so instead of offering the button.
+ */
+class RoomRematch(
+    /** This member plays here (spectators only watch the request). */
+    val seated: Boolean,
+    /** This member has already asked. */
+    val mine: Boolean,
+    val agreed: Int,
+    val needed: Int,
+    /** A seat is empty or its player offline. */
+    val absent: Boolean,
+) {
+    val title: String get() = when {
+        !seated -> if (agreed > 0) "棋手正在约下一局" else "本局已结束"
+        absent -> if (needed == 2) "对手不在线" else "有棋手不在线"
+        mine && agreed >= needed -> "即将开始下一局"
+        mine -> if (needed == 2) "等对手同意" else "等其他棋手同意"
+        agreed > 0 -> if (needed == 2) "对手想再来一局" else "有人想再来一局"
+        else -> "再来一局"
+    }
+
+    val detail: String? get() = when {
+        !seated -> "棋手都点「再来一局」后开始"
+        absent -> "可回房间等对方回来，或由房主换人"
+        agreed >= needed -> null
+        needed > 2 && agreed > 0 -> "已同意 $agreed/$needed"
+        mine -> "对方也点「再来一局」后自动开始"
+        agreed > 0 -> "点「再来一局」马上开始"
+        else -> null
+    }
+}
+
+/** The rematch state of a finished online board game, or null while a game is on, in a deal room or out of sync. */
+fun RoomState.rematch(): RoomRematch? {
+    val board = table ?: return null
+    if (deal != null || phase != RoomPhase.PLAYING || !(board.finished || endedEarly)) return null
+    val seated = members.filter { it.seat >= 0 }
+    val absent = (0 until seats).any { seat -> seated.none { it.seat == seat && it.connected } }
+    return RoomRematch(mySeat >= 0, seated.any { it.seat == mySeat && it.ready }, seated.count { it.connected && it.ready }, seats, absent)
+}

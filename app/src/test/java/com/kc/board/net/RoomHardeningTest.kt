@@ -212,4 +212,64 @@ class RoomHardeningTest {
         r.returnToLobby()
         assertEquals("请先完成本局", host.message)
     }
+
+    // ---- 再来一局: a finished board game restarts once every seat agrees, without the waiting room ----
+
+    private fun finishedRoom(): Triple<RoomAuthority, Guest, Guest> {
+        val (r, a, b) = readyRoom()
+        r.handle(a.link, Request.Ready(true)); r.handle(b.link, Request.Ready(true))
+        r.handle(a.link, Request.Start)
+        assertEquals(1, r.matchId)
+        r.handle(b.link, Request.Play(1, 0, com.kc.board.shared.table.TableAction.Resign))
+        return Triple(r, a, b)
+    }
+
+    @Test fun readyIsRefusedWhileTheGameIsStillOn() {
+        val (r, a, b) = readyRoom()
+        r.handle(a.link, Request.Ready(true)); r.handle(b.link, Request.Ready(true))
+        r.handle(a.link, Request.Start)
+        r.handle(b.link, Request.Ready(true))
+        assertTrue(b.link.errors().contains("仅大厅内的玩家可以准备"))
+        assertFalse(a.link.rosters().last().state.members.first { it.seat == 1 }.ready)
+    }
+
+    @Test fun startingSpendsEveryonesReady() {
+        val (_, a, _) = finishedRoom()
+        assertTrue(a.link.rosters().last().state.members.none { it.ready })
+        assertFalse(a.link.rosters().last().state.canStart)
+    }
+
+    @Test fun rematchStartsOnceBothPlayersAgree() {
+        val (r, a, b) = finishedRoom()
+        r.handle(b.link, Request.Ready(true))
+        assertFalse(a.link.rosters().last().state.canStart)
+        assertTrue(a.link.rosters().last().state.members.first { it.seat == 1 }.ready)
+        r.handle(a.link, Request.Ready(true))
+        assertTrue(a.link.rosters().last().state.canStart)
+        r.handle(a.link, Request.Start)
+        assertEquals(2, r.matchId)
+        val fresh = a.link.sent.filterIsInstance<Update.Snapshot>().last()
+        assertEquals(2, fresh.match)
+        assertEquals(listOf(0, 1), a.link.rosters().last().state.members.map { it.seat }.sorted())
+        assertTrue(a.link.rosters().last().state.members.none { it.ready })
+    }
+
+    @Test fun rematchCanBeWithdrawnAndWaitsForAnAbsentPlayer() {
+        val (r, a, b) = finishedRoom()
+        r.handle(a.link, Request.Ready(true)); r.handle(a.link, Request.Ready(false))
+        r.handle(b.link, Request.Ready(true))
+        assertFalse(a.link.rosters().last().state.canStart)
+        r.handle(a.link, Request.Ready(true))
+        r.disconnect(b.link)
+        assertFalse(a.link.rosters().last().state.canStart)
+        r.handle(a.link, Request.Start)
+        assertEquals(1, r.matchId)
+    }
+
+    @Test fun spectatorsCannotAskForARematch() {
+        val (r, _, _) = finishedRoom()
+        val w = member(r, watching = true, name = "看客")
+        r.handle(w.link, Request.Ready(true))
+        assertTrue(w.link.errors().contains("仅大厅内的玩家可以准备"))
+    }
 }

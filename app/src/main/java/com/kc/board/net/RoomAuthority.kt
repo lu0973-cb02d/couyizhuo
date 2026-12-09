@@ -71,6 +71,12 @@ internal class RoomAuthority(
     /** Score sheet for the room's lifetime, across sittings. */
     private val scores = ScoreBook(List(slots) { "${it + 1} 号位" })
     private val inMatch get() = table != null || deal != null
+    /**
+     * A board game has ended (or was called off) and its players may ask for another straight from the board:
+     * Ready then means 再来一局, and once every seat agrees the moderator starts the next match on the same seats,
+     * without the trip back to the waiting room (which stays for changing seats or rules).
+     */
+    private val rematchOpen get() = deal == null && table.let { it != null && (it.finished || endedEarly) }
     private var endedEarly = false
     private var lastTimeState: Pair<List<Int>, List<String>> = emptyList<Int>() to emptyList()
     private var hostMessage = ""
@@ -172,7 +178,7 @@ internal class RoomAuthority(
                 if (avatarChanged && !holdAvatar) applyAvatar(member, request.avatar)
             }
             is Request.Ready -> {
-                if (inMatch || member.seat < 0) return fail(member, "仅大厅内的玩家可以准备")
+                if (inMatch && !rematchOpen || member.seat < 0) return fail(member, "仅大厅内的玩家可以准备")
                 member.ready = request.value
             }
             Request.Claim -> {
@@ -368,12 +374,13 @@ internal class RoomAuthority(
     fun start() = startBy(host)
 
     private fun startBy(by: Member) {
-        if (inMatch) return
+        if (inMatch && !rematchOpen) return
         if (!canStart()) return fail(by, if (game.isDeal && fillComputers) "请等待在座玩家准备" else "请等待所有席位准备")
         if (match == Int.MAX_VALUE) return
         if (game.isDeal) {
             val created = DealGames.create(game, rules, slots, random) ?: return fail(by, "房间规则无效")
             match++; deal = created; endedEarly = false; hostMessage = ""
+            members.forEach { it.ready = false }
             computers = (0 until slots).filter { seat -> members.none { it.seat == seat } }.toSet()
             queue.removeAll { !it.connected }; swaps.clear()
             renameScores()
@@ -381,6 +388,8 @@ internal class RoomAuthority(
             return
         }
         match++; table = TableSession(game, slots); endedEarly = false; hostMessage = ""
+        // Ready is spent on this start; after the match it means 再来一局 again, asked afresh.
+        members.forEach { it.ready = false }
         queue.removeAll { !it.connected }; swaps.clear()
         publish()
         val initial = Update.Snapshot(match, checkNotNull(table).encode())
@@ -493,7 +502,7 @@ internal class RoomAuthority(
     }
 
     private fun canStart(): Boolean {
-        if (inMatch) return false
+        if (inMatch && !rematchOpen) return false
         if (game.isDeal && fillComputers) {
             val seated = members.filter { it.seat >= 0 }
             return seated.isNotEmpty() && seated.all { it.connected && it.ready }

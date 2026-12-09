@@ -151,6 +151,9 @@ internal fun PlayTableView(
     onEnd: (() -> Unit)? = null,
     /** Online: who sits at a seat (the room member's nickname); null keeps the generic word. */
     seatName: ((Int) -> String?)? = null,
+    /** Online board game over: 再来一局 on the same seats; [onRematch] asks (true) or withdraws (false). */
+    rematch: com.kc.board.net.RoomRematch? = null,
+    onRematch: ((Boolean) -> Unit)? = null,
 ) {
     val p = KBoardColors
     val game = session.game
@@ -296,7 +299,8 @@ internal fun PlayTableView(
     val difficulty = mode.substringAfter("· ", "").takeIf { it.isNotEmpty() && mode.startsWith("人机") }
     fun role(seat: Int): String =
         when {
-            seat in session.resignedSeats -> "已退出"
+            // 飞行棋: a resigned fleet leaves while the rest fly on; in the two-player games it is just the result.
+            seat in session.resignedSeats -> if (game == TableGame.LUDO) "已退出" else "已认输"
             network && mySeat == seat -> "你"
             network -> seatName?.invoke(seat) ?: "棋友"
             mySeat != null -> if (seat == mySeat) "你" else "电脑" + (difficulty?.let { " · $it" } ?: "")
@@ -368,7 +372,8 @@ internal fun PlayTableView(
                         showNumbers = gomokuNumbers,
                     ) { r, c -> tapStone(r, c) }
                 TableGame.XIANGQI ->
-                    XiangqiBoard(board!!, selected, targets, lastChess, originChess, active, tapChessSquare, pendingTarget, dragChess)
+                    XiangqiBoard(board!!, selected, targets, lastChess, originChess, active, tapChessSquare, pendingTarget, dragChess,
+                        flipped = mySeat == 1)
                 TableGame.LUDO ->
                     FlightBoard(
                         liveLudo!!, session.revision, session.resignedSeats, legal, chosen, active, flightMotion,
@@ -397,6 +402,7 @@ internal fun PlayTableView(
                         size = 58.dp,
                     )
                     when {
+                        finished && resultVisible && rematch != null -> RematchDock(rematch, onRematch, Modifier.weight(1f))
                         finished && resultVisible && onNew != null -> PrimaryAction("再来一局", null, true, Modifier.weight(1f), onClick = onNew)
                         canRoll -> PrimaryAction(
                             "掷骰子",
@@ -428,6 +434,7 @@ internal fun PlayTableView(
                         GhostButton(if (game == TableGame.GOMOKU) "按坐标落子" else "按坐标行棋", active, Modifier.weight(.9f)) { coordinates = true }
                     val confirmStone = stonePreview.takeIf { it >= 0 && game == TableGame.GOMOKU }
                     when {
+                        finished && resultVisible && rematch != null -> RematchDock(rematch, onRematch, Modifier.weight(1.1f))
                         finished && resultVisible && onNew != null -> PrimaryAction("再来一局", null, true, Modifier.weight(1.1f), onClick = onNew)
                         confirmStone != null -> PrimaryAction("确认落子 · ${squareName(confirmStone % 15, confirmStone / 15)}", "再点一次同一点也可确认", active, Modifier.weight(1.1f)) {
                             stonePreview = -1; onAction(TableAction.Place(confirmStone / 15, confirmStone % 15))
@@ -611,6 +618,34 @@ private fun PlaneChips(legal: List<Int>, chosen: Int?, accent: Color, onPick: (I
  * A status line in the dock's button slot. It is plain centred text with no fill or outline, so it cannot be
  * mistaken for a disabled button; only a real action gets a solid [PrimaryAction].
  */
+/**
+ * The dock once an online board game is over: 再来一局 for a seated player, then 等对手同意 with a way to take it
+ * back; the other side's request shows on the button; spectators and an absent opponent get words only.
+ */
+@Composable
+private fun RematchDock(rematch: com.kc.board.net.RoomRematch, onRematch: ((Boolean) -> Unit)?, modifier: Modifier) {
+    val sound = LocalStudioAudio.current
+    // The other side asking is worth a sound: after a game people look away from the board.
+    var heard by remember { mutableIntStateOf(rematch.agreed) }
+    LaunchedEffect(rematch.agreed) {
+        val others = rematch.agreed - (if (rematch.mine) 1 else 0)
+        if (rematch.agreed > heard && others > 0 && rematch.seated) sound.play(StudioCue.READY_TOGGLED)
+        heard = rematch.agreed
+    }
+    when {
+        !rematch.seated || rematch.absent || onRematch == null -> HintPanel(rematch.title, rematch.detail, modifier)
+        rematch.mine -> Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            HintPanel(rematch.title, rematch.detail, Modifier.weight(1f))
+            if (rematch.agreed < rematch.needed) GhostButton("取消", true, Modifier.width(76.dp)) { onRematch(false) }
+        }
+        else -> PrimaryAction("再来一局", if (rematch.agreed > 0) rematch.title.takeIf { rematch.needed == 2 } ?: rematch.detail else null,
+            true, modifier) {
+            sound.play(StudioCue.READY_TOGGLED)
+            onRematch(true)
+        }
+    }
+}
+
 @Composable
 private fun HintPanel(title: String, detail: String?, modifier: Modifier) {
     val p = KBoardColors

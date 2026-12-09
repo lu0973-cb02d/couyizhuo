@@ -409,7 +409,11 @@ internal fun XiangqiBoard(
     onTap: (ChessPosition) -> Unit,
     preview: ChessPosition? = null,
     onDragMove: ((ChessPosition, ChessPosition) -> Unit)? = null,
+    /** Black's player sees the board turned round, their own pieces at the bottom; coordinates keep their names. */
+    flipped: Boolean = false,
 ) {
+    // Screen grid step (column, row) <-> board square: a half turn when [flipped].
+    fun square(x: Int, y: Int) = if (flipped) ChessPosition(8 - x, 9 - y) else ChessPosition(x, y)
     val tapBoard by rememberUpdatedState(onTap)
     val dragMove by rememberUpdatedState(onDragMove)
     val dragEnabled = onDragMove != null
@@ -470,20 +474,20 @@ internal fun XiangqiBoard(
     }
     var drag by remember { mutableStateOf<XiangqiDrag?>(null) }
     LaunchedEffect(state, enabled) { drag = null }
-    BoardFrame(XIANGQI_RATIO, "象棋棋盘，红方在下，${state.ply} 手；可点击棋子或按坐标行棋", game = TableGame.XIANGQI) {
+    BoardFrame(XIANGQI_RATIO, "象棋棋盘，${if (flipped) "黑方" else "红方"}在下，${state.ply} 手；可点击棋子或按坐标行棋", game = TableGame.XIANGQI) {
         Canvas(
             Modifier.fillMaxSize()
-                .pointerInput(state, selected, enabled) {
+                .pointerInput(state, selected, enabled, flipped) {
                     if (enabled)
                         detectTapGestures { tap ->
                             val gap = size.width / XIANGQI_UNITS_W
                             val edge = gap * XIANGQI_EDGE
                             val x = ((tap.x - edge) / gap).roundToInt()
                             val y = ((tap.y - edge) / gap).roundToInt()
-                            if (x in 0..8 && y in 0..9) tapBoard(ChessPosition(x, y))
+                            if (x in 0..8 && y in 0..9) tapBoard(square(x, y))
                         }
                 }
-                .pointerInput(state, enabled, dragEnabled) {
+                .pointerInput(state, enabled, dragEnabled, flipped) {
                     if (enabled && dragEnabled)
                         detectDragGestures(
                             onDragStart = { at ->
@@ -492,7 +496,7 @@ internal fun XiangqiBoard(
                                 val x = ((at.x - edge) / gap).roundToInt()
                                 val y = ((at.y - edge) / gap).roundToInt()
                                 if (x in 0..8 && y in 0..9) {
-                                    val from = ChessPosition(x, y)
+                                    val from = square(x, y)
                                     val piece = state.pieceAt(from)
                                     if (piece != null && piece.side == state.sideToMove) {
                                         val reach =
@@ -510,7 +514,7 @@ internal fun XiangqiBoard(
                                     val x = ((held.at.x - edge) / gap).roundToInt()
                                     val y = ((held.at.y - edge) / gap).roundToInt()
                                     if (x in 0..8 && y in 0..9) {
-                                        val to = ChessPosition(x, y)
+                                        val to = square(x, y)
                                         if (to in held.targets) dragMove?.invoke(held.from, to)
                                     }
                                 }
@@ -527,7 +531,8 @@ internal fun XiangqiBoard(
             val edge = gap * XIANGQI_EDGE
             val radius = gap * .425f
             fun point(x: Int, y: Int) = Offset(edge + gap * x, edge + gap * y)
-            fun point(p: ChessPosition) = point(p.x, p.y)
+            // A board square on screen (the grid itself is the same both ways up).
+            fun point(p: ChessPosition) = if (flipped) point(8 - p.x, 9 - p.y) else point(p.x, p.y)
             val ink = boardInk.copy(alpha = .85f)
             val hair = maxOf(1f, gap * .03f)
             fun line(x: Int, y: Int, xx: Int, yy: Int) = drawLine(ink, point(x, y), point(xx, yy), hair)
@@ -541,7 +546,7 @@ internal fun XiangqiBoard(
             for (r in 0..9) {
                 if (r != 0 && r != 9) line(0, r, 8, r)
                 boardText(
-                    (r + 1).toString(),
+                    ((if (flipped) 9 - r else r) + 1).toString(),
                     Offset(gap * .2f, edge + r * gap),
                     gap * .27f,
                     boardInk.copy(alpha = .85f),
@@ -549,7 +554,7 @@ internal fun XiangqiBoard(
                 )
             }
             for (c in 0..8) boardText(
-                ('A'.code + c).toChar().toString(),
+                ('A'.code + (if (flipped) 8 - c else c)).toChar().toString(),
                 Offset(edge + c * gap, gap * .2f),
                 gap * .27f,
                 boardInk.copy(alpha = .85f),
@@ -607,7 +612,7 @@ internal fun XiangqiBoard(
                 held?.let {
                     val x = ((it.at.x - edge) / gap).roundToInt()
                     val y = ((it.at.y - edge) / gap).roundToInt()
-                    if (x in 0..8 && y in 0..9) ChessPosition(x, y) else null
+                    if (x in 0..8 && y in 0..9) square(x, y) else null
                 }
             // last move: a quiet frame where the piece left
             if (origin != null && last != null) {
@@ -639,7 +644,7 @@ internal fun XiangqiBoard(
             val selectedPiece = selected?.let { state.pieceAt(it) }
             for (r in 0..9) for (c in 0..8) {
                 val tile = ChessPosition(c, r)
-                val pos = point(c, r)
+                val pos = point(tile)
                 val piece = state.pieceAt(tile)
                 if (tile == last && fallen != null && progress < 1f) {
                     val gone = 1f - progress

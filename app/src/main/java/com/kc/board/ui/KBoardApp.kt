@@ -488,6 +488,8 @@ internal fun NetworkTable(
     scores: RoomScores? = null,
     label: String = "附近联机",
     seatName: ((Int) -> String?)? = null,
+    rematch: com.kc.board.net.RoomRematch? = null,
+    onRematch: ((Boolean) -> Unit)? = null,
 ) {
     var rules by rememberSaveable { mutableStateOf(false) }
     var showScores by rememberSaveable { mutableStateOf(false) }
@@ -510,6 +512,8 @@ internal fun NetworkTable(
             null,
             onScores = scores?.let { { showScores = true } },
             seatName = seatName,
+            rematch = rematch,
+            onRematch = onRematch,
         )
 }
 

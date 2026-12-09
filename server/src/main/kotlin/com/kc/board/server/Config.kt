@@ -36,6 +36,8 @@ data class Settings(
     val adminPort: Int = 0,
     /** Hex SHA-256 of the maintenance token; blank disables `/admin`. The token itself never lives on the server. */
     val adminTokenSha256: String = "",
+    /** AI-model opponents (`ai.models` and `ai.<id>.*`, possibly in the separate file named by `ai.config`). */
+    val ai: AiSettings = AiSettings(),
 ) {
     /** The server refuses to start without an invite code: otherwise anybody could walk in. */
     fun requireInviteCode() {
@@ -59,7 +61,51 @@ data class Settings(
                 require(file.isFile) { "配置文件不存在: ${file.path}" }
                 file.inputStream().use { props.load(it.reader(Charsets.UTF_8)) }
             }
+            // The model keys may live in their own file (mode 640), named by ai.config; the main file wins on overlap.
+            (env["KBOARD_AI_CONFIG"] ?: props.getProperty("ai.config"))?.trim()?.takeIf { it.isNotEmpty() }?.let { path ->
+                val extra = File(path).let { if (it.isAbsolute || file == null) it else File(file.absoluteFile.parentFile, path) }
+                require(extra.isFile) { "ai.config 指向的文件不存在: ${extra.path}" }
+                val more = Properties()
+                extra.inputStream().use { more.load(it.reader(Charsets.UTF_8)) }
+                for (key in more.stringPropertyNames()) if (props.getProperty(key) == null) props.setProperty(key, more.getProperty(key))
+            }
             return from({ key -> env["KBOARD_" + key.uppercase().replace('.', '_')] ?: props.getProperty(key) })
+        }
+
+        private fun ai(str: (String) -> String?, int: (String, Int) -> Int): AiSettings {
+            val ids = str("ai.models")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
+            require(ids.size == ids.toSet().size) { "ai.models 里有重复的模型 id" }
+            val models = ids.map { id ->
+                require(id.matches(Regex("[a-z0-9_-]{1,32}"))) { "ai.models 的 id 只能用小写字母、数字、- 和 _：$id" }
+                val url = str("ai.$id.base_url") ?: throw IllegalArgumentException("缺少 ai.$id.base_url")
+                require(url.startsWith("https://") || url.startsWith("http://")) { "ai.$id.base_url 必须以 http:// 或 https:// 开头" }
+                AiModelSettings(
+                    id = id,
+                    name = str("ai.$id.name") ?: id,
+                    baseUrl = url,
+                    model = str("ai.$id.model") ?: throw IllegalArgumentException("缺少 ai.$id.model"),
+                    key = str("ai.$id.key"),
+                    assist = str("ai.$id.assist")?.let { a ->
+                        com.kc.board.shared.ai.AiAssist.entries.firstOrNull { it.key == a.lowercase() }
+                            ?: throw IllegalArgumentException("ai.$id.assist 只能是 none / tactics / engine")
+                    } ?: com.kc.board.shared.ai.AiAssist.TACTICS,
+                    dailyLimit = int("ai.$id.daily_limit", 500).also { require(it >= 0) { "ai.$id.daily_limit 不能为负" } },
+                    timeoutSeconds = int("ai.$id.timeout_seconds", 40).also { require(it in 5..300) { "ai.$id.timeout_seconds 应在 5–300" } },
+                    temperature = str("ai.$id.temperature")?.let {
+                        it.toDoubleOrNull()?.takeIf { t -> t in 0.0..2.0 } ?: throw IllegalArgumentException("ai.$id.temperature 应在 0–2")
+                    },
+                    maxTokens = int("ai.$id.max_tokens", 800).also { require(it in 16..32000) { "ai.$id.max_tokens 应在 16–32000" } },
+                    reasoningEffort = str("ai.$id.reasoning_effort")?.lowercase()?.also {
+                        require(it in com.kc.board.shared.ai.AiThinking.keys) { "ai.$id.reasoning_effort 只能是 low / medium / high" }
+                    } ?: "",
+                )
+            }
+            return AiSettings(
+                models,
+                int("ai.max_concurrent", 4).also { require(it in 1..64) { "ai.max_concurrent 应在 1–64" } },
+                admins = str("ai.admins")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet().orEmpty(),
+                secretFile = str("ai.secret_file")?.trim().orEmpty(),
+            )
         }
 
         fun from(lookup: (String) -> String?): Settings {
@@ -103,6 +149,7 @@ data class Settings(
                 adminTokenSha256 = (str("admin.token_sha256") ?: "").lowercase().also {
                     require(it.isEmpty() || it.matches(Regex("[0-9a-f]{64}"))) { "admin.token_sha256 必须是 64 位十六进制" }
                 },
+                ai = ai(::str, ::int),
             )
         }
     }

@@ -186,6 +186,42 @@ internal fun StudioHeader(
     }
 }
 
+/** Choices laid out [columns] to a row, every cell the same width, so a long list wraps into a tidy grid. */
+@Composable
+internal fun GridChoices(labels: List<String>, current: Int, columns: Int = 3, onSelect: (Int) -> Unit) {
+    val p = KBoardColors
+    val shape = RoundedCornerShape(10.dp)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        labels.indices.chunked(columns).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                row.forEach { i ->
+                    val active = i == current
+                    Box(
+                        Modifier.weight(1f)
+                            .heightIn(min = 48.dp)
+                            .clip(shape)
+                            .background(if (active) p.amber else p.panel)
+                            .border(1.dp, if (active) Color.Transparent else p.divider, shape)
+                            .selectable(selected = active, role = Role.RadioButton) { onSelect(i) }
+                            .padding(horizontal = 3.dp, vertical = 7.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            labels[i],
+                            color = if (active) p.onAccent else p.ink,
+                            fontSize = 14.sp,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            maxLines = 2,
+                        )
+                    }
+                }
+                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
 @Composable
 internal fun ActionChoices(labels: List<String>, current: Int, minChoiceWidth: Dp = 67.dp, onSelect: (Int) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {

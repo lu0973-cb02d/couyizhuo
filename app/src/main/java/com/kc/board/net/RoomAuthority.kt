@@ -29,6 +29,12 @@ internal class RoomAuthority(
     private val random: Random = Random.Default,
     /** Runs [block] on the authority's thread after a delay (computer moves, action timers). */
     private val post: (Long, () -> Unit) -> Unit = { _, _ -> },
+    /**
+     * Deal games: an AI model for the computer-filled seats (not for stand-ins of dropped players). Given the seat
+     * and its encoded view, it answers once, on any thread, with a move or null; null or a move that no longer
+     * fits leaves the step to the built-in computer. Null (the default) means the built-in computer throughout.
+     */
+    private val aiBrain: ((seat: Int, view: String, answer: (String?) -> Unit) -> Unit)? = null,
     private val onHost: (RoomState) -> Unit
 ) {
     private class Member(
@@ -154,12 +160,23 @@ internal class RoomAuthority(
             is Request.Join, Request.Identify -> return
             Request.Start -> { if (member === moderator) startBy(member); return }
             Request.NextRound -> { if (member === moderator) returnToLobbyBy(member); return }
-            is Request.Assign -> { if (member === moderator) replaceBy(member, request.seat); return }
-            Request.Dissolve -> { if (member === moderator) close(); return }
+            // Bringing in a substitute for a player who dropped keeps the game going, so any seated player may.
+            is Request.Assign -> { if (member === moderator || member.seat >= 0) replaceBy(member, request.seat); return }
+            Request.Dissolve -> {
+                if (member !== moderator) return
+                // Alone (or only with computers) nobody's game is affected.
+                if (inPlay && members.any { it !== member && it.connected && it.seat >= 0 }) return fail(member, IN_PLAY_DISSOLVE)
+                close(); return
+            }
             is Request.Act -> return act(member, request)
-            is Request.Adjust -> { if (member === moderator) adjust(member, request) else fail(member, "只有房主可以调整分数"); return }
+            is Request.Adjust -> {
+                if (member !== moderator) return fail(member, "只有房主可以调整分数")
+                if (inPlay) return fail(member, "对局进行中不能调整，请等本局（本手）结束")
+                adjust(member, request); return
+            }
             Request.ResetScores -> {
                 if (member !== moderator) return fail(member, "只有房主可以清零")
+                if (inPlay) return fail(member, "对局进行中不能清零，请等本局（本手）结束")
                 if (deal != null && DealGames.usesChips(game)) return fail(member, "牌局进行中不能清零，请先结束牌局")
                 scores.reset(member.name, wallClock()); broadcastScores(); return
             }
@@ -320,6 +337,15 @@ internal class RoomAuthority(
     private fun computerDriven(seat: Int): Boolean = seat in computers || members.none { it.seat == seat } ||
         members.any { it.seat == seat && !it.connected && now() - it.offlineSince >= STAND_IN_DELAY }
 
+    /**
+     * A game or a hand is being played. The moderator then has no say over it: no dissolving, adjusting or
+     * resetting until the game ends or the hand is settled (a player who leaves cannot stop it either).
+     */
+    val inPlay: Boolean get() = deal?.let { !it.betweenHands } ?: table.let { it != null && !it.finished && !endedEarly }
+
+    /** A model is thinking for a computer seat; its answer re-plans whatever changed meanwhile. */
+    private var aiPending = false
+
     private fun planComputers() {
         val active = deal ?: return
         val due = active.waiting().filter(::computerDriven)
@@ -329,6 +355,28 @@ internal class RoomAuthority(
         val sitting = match
         // Choose now and wait a pace that suits the move, so a raise looks considered and a ready-up is quick.
         val seat = due.min()
+        val brain = aiBrain
+        if (brain != null && seat in computers) {
+            if (aiPending) return
+            aiPending = true
+            brain(seat, active.view(seat)) { asked ->
+                post(0) {
+                    aiPending = false
+                    val current = deal
+                    if (terminated) return@post
+                    if (current == null || sitting != match) { planComputers(); return@post }
+                    computerPlanned = -1
+                    if (!computerDriven(seat)) { planComputers(); return@post }
+                    // Others may have acted meanwhile (bets are placed together); an answer that is still legal stands.
+                    if (asked != null && current.act(seat, asked)) { dealChanged(); return@post }
+                    // The table moved on and the answer no longer fits: ask about the new state.
+                    if (current.revision != revision) { planComputers(); return@post }
+                    val fallback = current.computerMove(seat, COMPUTER_LEVEL, random)
+                    if (fallback != null && current.act(seat, fallback)) dealChanged() else planComputers()
+                }
+            }
+            return
+        }
         val move = active.computerMove(seat, COMPUTER_LEVEL, random) ?: return
         post(pace.delayFor(game, move, random)) {
             val current = deal
@@ -579,6 +627,7 @@ internal class RoomAuthority(
     }
 
     companion object {
+        const val IN_PLAY_DISSOLVE = "对局进行中不能解散房间，请等本局（本手）结束"
         const val GRACE = 30_000L
         const val MAX_MEMBERS = 12
         /** Unauthenticated links (and their challenges) live this long; the controller timer shares it.

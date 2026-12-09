@@ -70,6 +70,17 @@ object DealGames {
     }
 
     /** Chip games keep balances that manual score changes also move. */
+    /** Whether a seat's encoded [view] shows a hand being played (not settled, not waiting for bets). */
+    fun viewInPlay(game: TableGame, view: String): Boolean = when (game) {
+        TableGame.HOLDEM -> HoldemViewCodec.decode(view)?.let { it.street != com.kc.board.shared.deal.holdem.HoldemStreet.SETTLED }
+        TableGame.ZHAJINHUA -> ZhajinhuaViewCodec.decode(view)?.let { it.phase != com.kc.board.shared.deal.zhajinhua.ZhajinhuaPhase.SETTLED }
+        TableGame.BLACKJACK -> BlackjackViewCodec.decode(view)?.let {
+            it.phase != com.kc.board.shared.deal.blackjack.BlackjackPhase.SETTLED && it.phase != com.kc.board.shared.deal.blackjack.BlackjackPhase.BETTING
+        }
+        TableGame.DOUDIZHU -> com.kc.board.shared.deal.doudizhu.DoudizhuViewCodec.decode(view)?.let { it.phase != com.kc.board.shared.deal.doudizhu.DoudizhuPhase.SETTLED }
+        else -> null
+    } ?: false
+
     fun usesChips(game: TableGame): Boolean = game == TableGame.BLACKJACK || game == TableGame.ZHAJINHUA || game == TableGame.HOLDEM
 
     /** The starting chips of a chip game, 0 otherwise. */

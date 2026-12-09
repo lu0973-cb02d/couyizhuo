@@ -41,7 +41,7 @@ private fun Throwable.userMessage(): String = (this as? OnlineException)?.messag
 
 /** One text field with inline error, masked + show/hide toggle when [secret]. */
 @Composable
-private fun AccountField(
+internal fun AccountField(
     value: String,
     onChange: (String) -> Unit,
     label: String,
@@ -342,7 +342,7 @@ private fun DevServerSheet(onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun AccountRow(title: String, subtitle: String? = null, destructive: Boolean = false, onClick: () -> Unit) {
+internal fun AccountRow(title: String, subtitle: String? = null, destructive: Boolean = false, onClick: () -> Unit) {
     val p = KBoardColors
     Column(
         Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClick = onClick).padding(vertical = 8.dp),

@@ -132,7 +132,7 @@ private fun HeSeat(view: HoldemView, seat: HoldemSeatView, name: String, compute
     val fade = if (out) OUT_FADE else 1f
     FeltSeatFrame(active, modifier, winner = (net ?: 0) > 0) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(name + if (computer && !name.startsWith("电脑")) " · 电脑" else "", Modifier.weight(1f), color = FeltInk.Ink.copy(alpha = fade), fontSize = 11.sp,
+            Text(name + if (computer && !name.startsWith("电脑") && !name.startsWith("AI")) " · 电脑" else "", Modifier.weight(1f), color = FeltInk.Ink.copy(alpha = fade), fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("${seat.stack}", color = FeltInk.Gold.copy(alpha = fade), fontSize = 10.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         }

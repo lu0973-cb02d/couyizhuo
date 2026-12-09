@@ -215,4 +215,32 @@ class DealRoomTest {
 
     /** RoomAuthority identifies members by link; the test keeps one link per guest. */
     private fun guestLink(r: RoomAuthority, link: DealLink): RoomLink? = link.takeIf { r.connected(it) }
+
+    // ---- AI model in the filled seats ----
+
+    @Test fun aiModelPlaysTheFilledSeatAndBuiltInStepsInWhenItFails() {
+        val asked = mutableListOf<Pair<Int, (String?) -> Unit>>()
+        val r = RoomAuthority("1234", TableGame.BLACKJACK, 2, "房主", now = { clock }, instance = instance,
+            rules = BlackjackRules().encode(), fillComputers = true, random = Random(7),
+            post = { delay, block -> queued += (clock + delay) to block },
+            aiBrain = { seat, view, answer -> assertNotNull(BlackjackViewCodec.decode(view)); asked += seat to answer },
+            onHost = { host = it }).also { it.refresh() }
+        r.handle(null, Request.Ready(true))
+        r.start()
+        assertEquals(setOf(1), host.computers)
+        drain()
+        // The model is asked for seat 1's bet, once, however often the table is looked at meanwhile.
+        assertEquals(listOf(1), asked.map { it.first })
+        r.handle(null, Request.Act(host.matchId, host.dealRevision, BlackjackMove.Bet(20).encode()))
+        drain()
+        assertEquals(1, asked.size)
+        // Its answer is played as it stands…
+        asked.removeAt(0).second(BlackjackMove.Bet(30).encode())
+        drain()
+        val bets = checkNotNull(BlackjackViewCodec.decode(checkNotNull(host.deal))).seats.first { it.seat == 1 }
+        assertTrue("the model's bet of 30 should stand", bets.pendingBet == 30 || bets.hands.any { it.bet == 30 })
+        // …and a failed answer hands the step to the built-in computer, so the game never stalls.
+        while (asked.isNotEmpty()) { asked.removeAt(0).second(null); drain() }
+        assertTrue(host.deal != null)
+    }
 }

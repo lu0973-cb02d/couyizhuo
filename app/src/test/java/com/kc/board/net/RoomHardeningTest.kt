@@ -272,4 +272,44 @@ class RoomHardeningTest {
         r.handle(w.link, Request.Ready(true))
         assertTrue(w.link.errors().contains("仅大厅内的玩家可以准备"))
     }
+
+    // ---- the moderator has no say over a game in progress ----
+
+    private fun playingRoom(): Triple<RoomAuthority, Guest, Guest> {
+        val (r, a, b) = readyRoom()
+        r.handle(a.link, Request.Ready(true)); r.handle(b.link, Request.Ready(true))
+        r.handle(a.link, Request.Start)
+        assertTrue(r.inPlay)
+        return Triple(r, a, b)
+    }
+
+    @Test fun moderatorCannotDissolveOrChangeScoresMidGame() {
+        val (r, a, _) = playingRoom()
+        r.handle(a.link, Request.Dissolve)
+        assertFalse(r.terminated)
+        assertTrue(a.link.errors().contains(RoomAuthority.IN_PLAY_DISSOLVE))
+        r.handle(a.link, Request.Adjust(1, 5, "奖励"))
+        r.handle(a.link, Request.ResetScores)
+        assertTrue(a.link.errors().any { it.startsWith("对局进行中不能调整") })
+        assertTrue(a.link.errors().any { it.startsWith("对局进行中不能清零") })
+    }
+
+    @Test fun moderatorRegainsThemOnceTheGameIsOver() {
+        val (r, a, b) = playingRoom()
+        r.handle(b.link, Request.Play(1, 0, com.kc.board.shared.table.TableAction.Resign))
+        assertFalse(r.inPlay)
+        r.handle(a.link, Request.Adjust(1, 5, "奖励"))
+        assertTrue(a.link.errors().none { it.startsWith("对局进行中") })
+        r.handle(a.link, Request.Dissolve)
+        assertTrue(r.terminated)
+    }
+
+    @Test fun clientsTellAGameInPlay() {
+        val game = com.kc.board.shared.table.TableSession(TableGame.GOMOKU, 2)
+        assertTrue(RoomState(table = game).inPlay())
+        assertFalse(RoomState(table = game, endedEarly = true).inPlay())
+        assertFalse(RoomState().inPlay())
+        game.apply(com.kc.board.shared.table.TableAction.Resign, 0)
+        assertFalse(RoomState(table = game).inPlay())
+    }
 }

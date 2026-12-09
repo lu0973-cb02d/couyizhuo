@@ -79,7 +79,10 @@ private fun run(settings: Settings, plain: Boolean, portOverride: Int?) {
         fail(e.message ?: "邀请码未设置")
     }
     val db = Database(settings.dbPath)
-    val deps = ServerDeps(settings, db, gateway = RoutingGateway(RoomHub(), PartyHub(db)))
+    val ai = AiService(settings.ai, store = aiStore(settings, db))
+    val deps = ServerDeps(settings, db, gateway = RoutingGateway(RoomHub(ai = ai), PartyHub(db)), ai = ai)
+    if (ai.enabled) log.info("AI opponents: {}", ai.models.joinToString { it.id })
+    if (settings.ai.admins.isNotEmpty()) log.info("AI model administrators: {}", settings.ai.admins.size)
     val port = portOverride ?: if (plain && settings.port == Settings().port) 8080 else settings.port
     val server = if (plain) {
         log.warn("PLAIN mode: no TLS, listening on 127.0.0.1:{} (development only)", port)
@@ -157,4 +160,11 @@ private fun removeMember(settings: Settings, who: String) {
         if (!db.removeMember(id)) fail("移除失败")
         println("已移除 ${m.nickname}（编号 ${m.id}），他的身份立即失效。正在连着的连接会在下次重连时被拒绝。")
     }
+}
+
+/** Models administrators (`ai.admins`) add; saved ones keep working if the list is emptied later. */
+internal fun aiStore(settings: Settings, db: Database): AiModelStore {
+    val file = settings.ai.secretFile.takeIf { it.isNotEmpty() }?.let(::File)
+        ?: File(File(settings.dbPath).absoluteFile.parentFile, "ai-secret.key")
+    return DbAiModelStore(db, AiKeyCipher.fromFile(file))
 }

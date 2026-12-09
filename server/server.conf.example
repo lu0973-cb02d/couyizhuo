@@ -45,3 +45,30 @@ ws.max_per_user=3
 # 令牌本身不放在服务器上；留空则 /admin 接口关闭（默认）。安装包带 admin.conf 时由 install.sh 自动填写。
 admin.port=0
 admin.token_sha256=
+
+# ---- AI 模型对手（可选，OpenAI 兼容接口）----
+# 不配置模型（下面任一方式）就没有 AI 对手。key 只留在服务器上，App 通过 /api/v1/ai/move 调用，
+# 服务器自己拼题目（只给合法着法让模型选），不能被当成通用聊天接口使用。
+# 最省事的办法：指定 AI 管理员账号（逗号分隔的账号名，形如 u1a2b3c4d5e6；没有模型时，App 的
+# 「设置 › AI 对手」里会显示你自己的账号名），之后用这些账号在 App 的
+# 「设置 › AI 对手」里添加、修改、测试、删除模型，保存后立即生效，不用重启。
+# 这样填的 key 用 AES-GCM 加密后存进数据库，加密用的密钥文件默认在数据库旁边（ai-secret.key，
+# 首次启动自动生成，权限 600；丢了它，已存的 key 要重新填）。任何接口都不会把 key 发回客户端。
+# ai.admins=u1a2b3c4d5e6
+# ai.secret_file=data/ai-secret.key   # 可不填
+#
+# 也可以把模型写在配置文件里（App 里只能看和测试，不能改）。
+# 建议把下面这些写进单独的文件（权限 640），再用 ai.config 指向它：
+# ai.config=ai.properties
+# ai.models=fast,smart
+# ai.fast.name=快手
+# ai.fast.base_url=https://api.example.com/v1
+# ai.fast.model=模型名
+# ai.fast.key=在这里填你的 key
+# ai.fast.assist=tactics          # none 只给局面 / tactics 附战术与牌力提示（默认）/ engine 再附内置电脑建议
+# ai.fast.daily_limit=500         # 每个账号每天可用的步数，0 = 不限
+# ai.fast.timeout_seconds=40
+# ai.fast.max_tokens=800          # 会先思考的推理模型请调大，例如 4000
+# ai.fast.temperature=0.3         # 可不填
+# ai.fast.reasoning_effort=medium # 会思考的模型：low / medium / high；不填则不发，用厂商的默认值
+# ai.max_concurrent=4             # 全服务器同时在等模型回复的请求数

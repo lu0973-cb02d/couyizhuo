@@ -9,8 +9,10 @@ import org.json.JSONObject
 internal data class OnlineRoom(val code: String, val instance: String, val game: TableGame, val seats: Int, val members: Int)
 
 internal object OnlineRooms {
-    suspend fun create(context: Context, game: TableGame, seats: Int, rules: String, fill: Boolean, pace: ComputerPace): OnlineRoom {
+    /** [ai]: a server model id for the computer-filled seats (charged to this account), or null for the built-in computer. */
+    suspend fun create(context: Context, game: TableGame, seats: Int, rules: String, fill: Boolean, pace: ComputerPace, ai: String? = null): OnlineRoom {
         val body = JSONObject().put("game", game.name).put("seats", seats).put("fill", fill).put("pace", pace.name)
+        if (ai != null && fill) body.put("ai", ai)
         if (game.isDeal && rules.isNotEmpty()) body.put("rules", rules)
         return parse(OnlineApi.call(context, "POST", "/rooms", body))
     }

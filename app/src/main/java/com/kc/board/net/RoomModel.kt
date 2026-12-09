@@ -161,6 +161,13 @@ class RoomRematch(
 }
 
 /** The rematch state of a finished online board game, or null while a game is on, in a deal room or out of sync. */
+/**
+ * A game or hand is being played: the moderator then cannot dissolve the room or change scores (RoomAuthority
+ * refuses; the apps hide or reword those actions).
+ */
+fun RoomState.inPlay(): Boolean = deal?.let { com.kc.board.shared.deal.DealGames.viewInPlay(game, it) }
+    ?: table?.let { !it.finished && !endedEarly } ?: false
+
 fun RoomState.rematch(): RoomRematch? {
     val board = table ?: return null
     if (deal != null || phase != RoomPhase.PLAYING || !(board.finished || endedEarly)) return null

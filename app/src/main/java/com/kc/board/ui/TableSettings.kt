@@ -25,7 +25,7 @@ import androidx.compose.ui.unit.sp
 import com.kc.board.shared.table.TableGame
 
 @Composable
-private fun FieldTitle(text: String) {
+internal fun FieldTitle(text: String) {
     Text(
         text,
         Modifier.padding(top = 7.dp),
@@ -47,6 +47,7 @@ internal fun SetupDialog(
     var seat by rememberSaveable { mutableIntStateOf(initial.seat) }
     var difficulty by rememberSaveable { mutableIntStateOf(initial.difficulty) }
     var count by rememberSaveable { mutableIntStateOf(initial.players) }
+    var brain by remember { mutableStateOf(initial.brain) }
     val p = KBoardColors
     var readingRules by rememberSaveable { mutableStateOf(false) }
     StudioSheet(
@@ -56,7 +57,7 @@ internal fun SetupDialog(
         onConfirm = {
             if (readingRules) readingRules = false
             // Without a computer nobody owns a side, so a stale stored pick must not carry over.
-            else onStart(PlaySetup(ai, if (ai) seat else 0, difficulty, if (game == TableGame.LUDO) count else 2))
+            else onStart(PlaySetup(ai, if (ai) seat else 0, difficulty, if (game == TableGame.LUDO) count else 2, if (ai) brain else com.kc.board.online.AiBrain.BUILT_IN))
         },
         cancel = if (readingRules) null else "取消",
         onRules = if (readingRules) null else ({ readingRules = true }),
@@ -86,8 +87,7 @@ internal fun SetupDialog(
                                 else -> emptyList()
                             }
                         ActionChoices(choices, seat) { seat = it }
-                        FieldTitle("对手难度")
-                        ActionChoices(listOf("入门", "标准", "进阶"), difficulty) { difficulty = it }
+                        OpponentChoice(game, brain, difficulty, { brain = it }, { difficulty = it })
                         if (game == TableGame.LUDO)
                             Text("其余 ${count-1} 方由电脑执机。", color = p.mutedInk, fontSize = 14.sp)
                     }
@@ -240,6 +240,8 @@ internal fun SettingsPage(
                     // The stored preference means "tap moves at once"; the switch shows the positive reading, "preview".
                     ToggleRow("飞行棋 · 走之前预览路线", !tapToMove) { tapToMove = !it }
                 }
+                GroupTitle("AI 对手（可选）")
+                AiSettingsSection()
                 GroupTitle("互联网联机（可选）")
                 AccountSettingsSection()
                 GroupTitle("关于")

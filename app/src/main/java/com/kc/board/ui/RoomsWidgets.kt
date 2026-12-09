@@ -287,7 +287,7 @@ internal fun SeatList(
                     occupant == null -> Unit
                     !occupant.connected && occupant.replaceable && state.mySeat < 0 && state.phase == RoomPhase.PLAYING && !state.endedEarly && state.table?.finished == false ->
                         TextButton(onClick = { onTakeOver(index) }) { Text("顶替上场") }
-                    !occupant.connected && occupant.replaceable && state.isHost && state.waitingCount > 0 ->
+                    !occupant.connected && occupant.replaceable && (state.isHost || state.mySeat >= 0) && state.waitingCount > 0 ->
                         TextButton(onClick = { onReplace(index) }) { Text("安排候补") }
                     !occupant.connected -> Unit
                     state.phase == RoomPhase.LOBBY && !self && (own?.connected == true || state.mySeat < 0) ->

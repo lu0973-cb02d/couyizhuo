@@ -19,6 +19,8 @@ internal object OnlineApi {
         path: String,
         body: JSONObject? = null,
         auth: Boolean = true,
+        /** For calls that wait on something slow behind the server (e.g. testing an AI model). */
+        readTimeoutSeconds: Int? = null,
     ): JSONObject = withContext(Dispatchers.IO) {
         val app = context.applicationContext
         val builder = Request.Builder().url(ServerConfig.httpBase(app) + "/api/v1" + (if (path.startsWith("/")) path else "/$path"))
@@ -27,7 +29,9 @@ internal object OnlineApi {
         if (upper == "GET" || upper == "HEAD") builder.method(upper, null)
         else builder.method(upper, (body ?: JSONObject()).toString().toRequestBody(JSON))
         try {
-            OnlineHttp.client(app).newCall(builder.build()).execute().use { resp ->
+            OnlineHttp.client(app).let { c ->
+                readTimeoutSeconds?.let { c.newBuilder().readTimeout(it.toLong(), java.util.concurrent.TimeUnit.SECONDS).build() } ?: c
+            }.newCall(builder.build()).execute().use { resp ->
                 val text = resp.body?.string().orEmpty()
                 val json = runCatching { if (text.isBlank()) JSONObject() else JSONObject(text) }.getOrNull()
                 if (resp.isSuccessful) return@withContext json ?: JSONObject()

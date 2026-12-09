@@ -73,6 +73,8 @@ class ServerDeps(
     val gateway: Gateway,
     val clock: () -> Long = System::currentTimeMillis,
     val startedAt: Long = System.currentTimeMillis(),
+    /** AI-model opponents; none unless server.conf configures `ai.models`. */
+    val ai: AiService = AiService(settings.ai, clock = clock),
 )
 
 fun bearerToken(call: ApplicationCall): String? {
@@ -146,6 +148,48 @@ fun Application.kboardModule(deps: ServerDeps) {
                 call.respond(OkResp())
             }
             get("/me") { call.respond(call.requireAuth().user.toDto()) }
+
+            get("/ai/models") {
+                val user = call.requireAuth().user
+                call.respond(deps.ai.list(user.id, deps.ai.isAdmin(user.username)))
+            }
+            // Managing the server's models: only the accounts server.conf names in ai.admins; keys are never sent back.
+            route("/ai/admin") {
+                suspend fun ApplicationCall.aiAdmin(): UserRow {
+                    val user = requireAuth().user
+                    if (!deps.ai.isAdmin(user.username)) throw ApiException(HttpStatusCode.Forbidden, "forbidden", "只有 AI 管理员可以管理模型")
+                    if (!limiter.tryAcquire("aiadmin:${user.id}", 30, 0.5)) throw ApiException(HttpStatusCode.TooManyRequests, "rate_limited", "操作太频繁，请稍后再试")
+                    return user
+                }
+                get("/models") { call.aiAdmin(); call.respond(deps.ai.adminList()) }
+                post("/models") {
+                    val user = call.aiAdmin()
+                    val r = call.receiveJson<AiAdminModelReq>()
+                    call.respond(io { deps.ai.save(null, r, user.id) })
+                }
+                post("/models/{id}") {
+                    val user = call.aiAdmin()
+                    val r = call.receiveJson<AiAdminModelReq>()
+                    call.respond(io { deps.ai.save(call.parameters["id"].orEmpty(), r, user.id) })
+                }
+                post("/models/{id}/delete") {
+                    val user = call.aiAdmin()
+                    call.respond(io { deps.ai.delete(call.parameters["id"].orEmpty(), user.id) })
+                }
+                post("/test") {
+                    val user = call.aiAdmin()
+                    // Each test is a real (paid) model call.
+                    if (!limiter.tryAcquire("aitest:${user.id}", 5, 0.1)) throw ApiException(HttpStatusCode.TooManyRequests, "rate_limited", "测试太频繁，请稍后再试")
+                    call.respond(deps.ai.test(call.receiveJson<AiAdminTestReq>()))
+                }
+            }
+            post("/ai/move") {
+                val user = call.requireAuth().user
+                val r = call.receiveJson<AiMoveReq>()
+                // A real table needs a decision every few seconds at most; anything faster is not a game.
+                if (!limiter.tryAcquire("ai:${user.id}", 20, 1.0)) throw ApiException(HttpStatusCode.TooManyRequests, "rate_limited", "AI 请求太频繁，请稍后再试")
+                call.respond(deps.ai.move(user.id, r))
+            }
             post("/me") {
                 val ctx = call.requireAuth()
                 // Each edit may carry an 11 KB portrait and is one SQLite write.

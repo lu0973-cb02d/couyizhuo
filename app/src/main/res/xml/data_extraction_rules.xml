@@ -3,9 +3,11 @@
     <cloud-backup>
         <exclude domain="sharedpref" path="kboard-room-resume.xml" />
         <exclude domain="sharedpref" path="kboard-account.xml" />
+        <exclude domain="sharedpref" path="kboard.ai.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="kboard-room-resume.xml" />
         <exclude domain="sharedpref" path="kboard-account.xml" />
+        <exclude domain="sharedpref" path="kboard.ai.xml" />
     </device-transfer>
 </data-extraction-rules>

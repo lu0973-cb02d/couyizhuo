@@ -12,11 +12,11 @@ class StorageTest {
         val f = Files.createTempFile("kboard-mig", ".db")
         f.toFile().deleteOnExit()
         Database(f.toString()).use { db ->
-            assertEquals(3, db.schemaVersion())
+            assertEquals(4, db.schemaVersion())
             assertNotNull(db.createMember("bob_user", "Bob", 1L))
         }
         Database(f.toString()).use { db ->
-            assertEquals(3, db.schemaVersion())
+            assertEquals(4, db.schemaVersion())
             assertNotNull(db.findUserByName("BOB_user"))
             assertNull(db.createMember("other_name", "bOb", 2L))
         }

@@ -8,6 +8,8 @@ import com.kc.board.net.RoomWire
 import com.kc.board.net.Update
 import com.kc.board.shared.deal.DealGames
 import com.kc.board.shared.table.TableGame
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import org.slf4j.LoggerFactory
 import java.security.SecureRandom
@@ -25,6 +27,8 @@ private val log = LoggerFactory.getLogger("rooms")
     val rules: String? = null,
     val fill: Boolean = false,
     val pace: String? = null,
+    /** A configured AI model for the computer-filled seats; its decisions count against the creator's daily limit. */
+    val ai: String? = null,
 )
 
 @Serializable data class RoomDto(
@@ -58,7 +62,10 @@ class RoomHub(
     private val executor: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { r ->
         Thread(r, "kb-rooms").apply { isDaemon = true }
     },
+    /** AI-model opponents for filled seats; null offers none. */
+    private val ai: AiService? = null,
 ) : Gateway, AutoCloseable {
+    private val aiScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
     private class Hosted(
         val authority: RoomAuthority,
         val createdBy: Long,
@@ -104,6 +111,10 @@ class RoomHub(
         if (game.isDeal && !DealGames.validRules(game, rules)) throw badRequest("bad_rules", "房间规则无效")
         val pace = req.pace?.let { p -> ComputerPace.entries.find { it.name.equals(p, ignoreCase = true) } }
             ?: ComputerPace.STANDARD
+        val model = req.ai?.takeIf { it.isNotBlank() }?.let { id ->
+            if (!game.isDeal || !req.fill || game !in AiService.GAMES) throw badRequest("bad_ai", "这个房间不能用 AI 补位")
+            ai?.model(id) ?: throw badRequest("bad_ai", "服务器没有这个 AI 模型")
+        }
         return onRoomThread {
             if (rooms.size >= maxRooms) throw ApiException(io.ktor.http.HttpStatusCode.ServiceUnavailable, "rooms_full", "服务器房间已满，请稍后再试")
             if (rooms.values.count { it.createdBy == user.id } >= maxRoomsPerUser)
@@ -118,12 +129,18 @@ class RoomHub(
                 now = clock, die = { kRandom.nextInt(1, 7) }, instance = instance,
                 rules = rules, fillComputers = game.isDeal && req.fill, pace = pace, random = kRandom,
                 post = { delay, block -> executor.schedule({ guarded("post") { if (rooms[hosted.authority.code] === hosted) block() } }, delay, TimeUnit.MILLISECONDS) },
+                aiBrain = if (model == null || ai == null) null else { _, view, answer ->
+                    aiScope.launch {
+                        val r = try { ai.move(user.id, AiMoveReq(model.id, game.name, view)) } catch (e: Exception) { null }
+                        answer(r?.move)
+                    }
+                },
                 onHost = {},
             )
             authority.detachHost()
             hosted = Hosted(authority, user.id, user.nickname, clock(), pace)
             rooms[code] = hosted
-            log.info("room {} created by user {}: {} seats={} fill={}", code, user.id, game, seats, req.fill)
+            log.info("room {} created by user {}: {} seats={} fill={} ai={}", code, user.id, game, seats, req.fill, model?.id ?: "-")
             hosted.toDto()
         }
     }
@@ -226,6 +243,7 @@ class RoomHub(
     }
 
     override fun close() {
+        aiScope.cancel()
         executor.shutdownNow()
     }
 }

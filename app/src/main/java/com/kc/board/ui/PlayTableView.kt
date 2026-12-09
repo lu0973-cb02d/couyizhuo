@@ -303,7 +303,7 @@ internal fun PlayTableView(
             seat in session.resignedSeats -> if (game == TableGame.LUDO) "已退出" else "已认输"
             network && mySeat == seat -> "你"
             network -> seatName?.invoke(seat) ?: "棋友"
-            mySeat != null -> if (seat == mySeat) "你" else "电脑" + (difficulty?.let { " · $it" } ?: "")
+            mySeat != null -> if (seat == mySeat) "你" else if (difficulty?.startsWith("AI ") == true) "AI · " + difficulty.removePrefix("AI ") else "电脑" + (difficulty?.let { " · $it" } ?: "")
             sameDeviceProfileSeat == seat -> "你" + sameDeviceName.takeUnless { it.isBlank() || it == "棋友" }?.let { " · $it" }.orEmpty()
             else -> "同桌"
         }

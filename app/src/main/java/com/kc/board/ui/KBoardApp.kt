@@ -52,6 +52,8 @@ internal data class PlaySetup(
     val seat: Int = 0,
     val difficulty: Int = 1,
     val players: Int = 4,
+    /** Who plays the computer side: the built-in computer or an AI model (xiangqi only). */
+    val brain: com.kc.board.online.AiBrain = com.kc.board.online.AiBrain.BUILT_IN,
 )
 
 private fun SharedPreferences.setup(game: TableGame): PlaySetup {
@@ -61,6 +63,7 @@ private fun SharedPreferences.setup(game: TableGame): PlaySetup {
         seat = getInt("seat.${game.name}", 0).coerceIn(0, count - 1),
         difficulty = getInt("difficulty.${game.name}", getInt("aiDefault", 1)).coerceIn(0, 2),
         players = count,
+        brain = brain(game),
     )
 }
 
@@ -74,6 +77,8 @@ private fun SharedPreferences.begin(g: TableGame, s: PlaySetup) {
         .putInt("seat.${g.name}", s.seat)
         .putInt("difficulty.${g.name}", s.difficulty)
         .putInt("players.${g.name}", s.players)
+        .putString("brain.${g.name}", s.brain.id)
+        .putString("brainName.${g.name}", s.brain.name)
         .putInt("revision.${g.name}", 0)
         .putBoolean("finished.${g.name}", false)
         .putBoolean("scored.${g.name}", false)
@@ -421,6 +426,7 @@ private fun LocalTable(
         save()
     }
     val busy = remember(session) { mutableStateOf(false) }
+    val aiVoice = rememberAiVoice()
     LaunchedEffect(session, version, setup, paused) {
         if (!paused && setup.ai && !session.finished && session.turnSeat != setup.seat) {
             val actingSeat = session.turnSeat
@@ -430,13 +436,14 @@ private fun LocalTable(
             snapshotFlow { busy.value }.first { !it }
             val choose = session.planComputerTurn(setup.difficulty)
             if (animate) delay(if (setup.seat in session.resignedSeats) 110 else 320)
+            val useModel = !setup.brain.builtIn && session.game in com.kc.board.online.AiOpponents.supported
+            val modelMove = if (useModel) aiVoice.ask(setup.brain, session.game, session.encode()) else null
+            fun current() = version == before && session.turnSeat == actingSeat && !session.finished
+            // A model move that no longer fits (or a failed model) leaves the step to the built-in computer.
+            if (modelMove != null && current() && submit(modelMove, actingSeat)) return@LaunchedEffect
+            if (useModel && modelMove != null && current()) aiVoice.fallback("AI 的着法无效")
             val decision = withContext(Dispatchers.Default) { choose() }
-            if (
-                decision != null &&
-                    version == before &&
-                    session.turnSeat == actingSeat &&
-                    !session.finished
-            )
+            if (decision != null && current())
                 submit(decision, actingSeat)
         }
     }
@@ -446,7 +453,11 @@ private fun LocalTable(
         if (setup.ai) setup.seat else null,
         false,
         canPlay = !session.finished,
-        mode = if (setup.ai) "人机 · ${listOf("入门","标准","进阶")[setup.difficulty]}" else "本地同桌",
+        mode = when {
+            !setup.ai -> "本地同桌"
+            !setup.brain.builtIn && session.game in com.kc.board.online.AiOpponents.supported -> "人机 · AI ${setup.brain.name}"
+            else -> "人机 · ${listOf("入门","标准","进阶")[setup.difficulty]}"
+        },
         onAction = { intent ->
             val action =
                 if (intent is TableAction.Roll) TableAction.Roll(Random.nextInt(1, 7)) else intent

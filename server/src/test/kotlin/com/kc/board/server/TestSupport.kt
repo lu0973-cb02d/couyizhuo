@@ -31,15 +31,19 @@ class Env(
     val gateway: Gateway,
     /** Share one database with a hub built outside (e.g. a PartyHub that looks up accounts). */
     sharedDb: Database? = null,
+    /** Stands in for the model API; null uses the real OpenAI-compatible client (never reached without ai.models). */
+    aiTransport: AiTransport? = null,
 ) {
     val now = AtomicLong(1_700_000_000_000L)
     private val dbFile = Files.createTempFile("kboard-test", ".db").also { it.toFile().deleteOnExit() }
     val db = sharedDb ?: Database(dbFile.toString())
+    val cipher = AiKeyCipher(ByteArray(32) { it.toByte() })
     val deps = ServerDeps(
         settings = settings,
         db = db,
         gateway = gateway,
         clock = { now.get() },
+        ai = AiService(settings.ai, aiTransport ?: OpenAiTransport(), clock = { now.get() }, store = DbAiModelStore(db, cipher)),
     )
 
     fun advance(ms: Long) = now.addAndGet(ms)
@@ -85,9 +89,10 @@ fun runApi(
     settings: Settings = testSettings(),
     gateway: Gateway = EchoGateway(),
     db: Database? = null,
+    aiTransport: AiTransport? = null,
     block: suspend Api.() -> Unit,
 ) {
-    val env = Env(settings, gateway, db)
+    val env = Env(settings, gateway, db, aiTransport)
     try {
         testApplication {
             application { kboardModule(env.deps) }

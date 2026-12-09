@@ -91,6 +91,48 @@ class Database(path: String) : AutoCloseable {
         }
     }
 
+    // ---- AI models -------------------------------------------------------------------------
+
+    fun aiModels(): List<AiModelRow> = locked {
+        conn.createStatement().use { st ->
+            st.executeQuery("SELECT * FROM ai_models ORDER BY position, id").use { rs ->
+                buildList {
+                    while (rs.next()) add(AiModelRow(
+                        id = rs.getString("id"), position = rs.getInt("position"), name = rs.getString("name"),
+                        baseUrl = rs.getString("base_url"), model = rs.getString("model"), keyEnc = rs.getString("key_enc"),
+                        assist = rs.getString("assist"), dailyLimit = rs.getInt("daily_limit"),
+                        timeoutSeconds = rs.getInt("timeout_seconds"),
+                        temperature = rs.getDouble("temperature").takeUnless { rs.wasNull() },
+                        maxTokens = rs.getInt("max_tokens"), updatedAt = rs.getLong("updated_at"), updatedBy = rs.getLong("updated_by"),
+                        reasoningEffort = rs.getString("reasoning_effort"),
+                    ))
+                }
+            }
+        }
+    }
+
+    fun putAiModel(r: AiModelRow) = locked {
+        conn.prepareStatement(
+            """INSERT INTO ai_models(id, position, name, base_url, model, key_enc, assist, daily_limit, timeout_seconds,
+                   temperature, max_tokens, updated_at, updated_by, reasoning_effort) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+               ON CONFLICT(id) DO UPDATE SET position=excluded.position, name=excluded.name, base_url=excluded.base_url,
+                   model=excluded.model, key_enc=excluded.key_enc, assist=excluded.assist, daily_limit=excluded.daily_limit,
+                   timeout_seconds=excluded.timeout_seconds, temperature=excluded.temperature, max_tokens=excluded.max_tokens,
+                   updated_at=excluded.updated_at, updated_by=excluded.updated_by, reasoning_effort=excluded.reasoning_effort""",
+        ).use { ps ->
+            ps.setString(1, r.id); ps.setInt(2, r.position); ps.setString(3, r.name); ps.setString(4, r.baseUrl)
+            ps.setString(5, r.model); ps.setString(6, r.keyEnc); ps.setString(7, r.assist); ps.setInt(8, r.dailyLimit)
+            ps.setInt(9, r.timeoutSeconds)
+            if (r.temperature == null) ps.setNull(10, java.sql.Types.REAL) else ps.setDouble(10, r.temperature)
+            ps.setInt(11, r.maxTokens); ps.setLong(12, r.updatedAt); ps.setLong(13, r.updatedBy); ps.setString(14, r.reasoningEffort)
+            ps.executeUpdate()
+        }
+    }
+
+    fun deleteAiModel(id: String): Boolean = locked {
+        conn.prepareStatement("DELETE FROM ai_models WHERE id = ?").use { ps -> ps.setString(1, id); ps.executeUpdate() > 0 }
+    }
+
     // ---- users -----------------------------------------------------------------------------
 
     /**
@@ -351,6 +393,25 @@ class Database(path: String) : AutoCloseable {
             ),
             // v3 (1.3.2): photo portraits travel with the account.
             listOf("ALTER TABLE users ADD COLUMN photo TEXT"),
+            // v4 (2.0.0): AI models the server's AI administrators add from the app; keys are encrypted.
+            listOf(
+                """CREATE TABLE ai_models (
+                    id TEXT PRIMARY KEY,
+                    position INTEGER NOT NULL,
+                    name TEXT NOT NULL,
+                    base_url TEXT NOT NULL,
+                    model TEXT NOT NULL,
+                    key_enc TEXT,
+                    assist TEXT NOT NULL,
+                    daily_limit INTEGER NOT NULL,
+                    timeout_seconds INTEGER NOT NULL,
+                    temperature REAL,
+                    max_tokens INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL,
+                    updated_by INTEGER NOT NULL,
+                    reasoning_effort TEXT
+                )""",
+            ),
         )
     }
 }
@@ -368,3 +429,24 @@ data class PartyRow(
     /** "userId,..." — the account behind each logged operation, in order. */
     val actors: String,
 )
+
+/** One AI model added by an administrator; [keyEnc] is the API key sealed by [AiKeyCipher]. */
+data class AiModelRow(
+    val id: String,
+    val position: Int,
+    val name: String,
+    val baseUrl: String,
+    val model: String,
+    val keyEnc: String?,
+    val assist: String,
+    val dailyLimit: Int,
+    val timeoutSeconds: Int,
+    val temperature: Double?,
+    val maxTokens: Int,
+    val updatedAt: Long,
+    val updatedBy: Long,
+    /** low / medium / high; null sends none. */
+    val reasoningEffort: String? = null,
+) {
+    override fun toString() = "AiModelRow($id, $name, $model)"
+}

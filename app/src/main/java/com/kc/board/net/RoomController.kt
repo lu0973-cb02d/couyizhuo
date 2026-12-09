@@ -17,12 +17,14 @@ import java.util.concurrent.Executors
 import kotlin.random.asKotlinRandom
 import com.kc.board.shared.score.ScoreBook
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.asSharedFlow
 
 /** Process-scoped nearby room. Opening rule pages or rotating the display preserves the connection. */
 class RoomController internal constructor(context: Context) {
     private val context: Context = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
+    private val aiScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
     private val preferences = context.getSharedPreferences("kboard-room-resume", Context.MODE_PRIVATE)
     private val random = SecureRandom()
     private var generation = 0
@@ -74,9 +76,9 @@ class RoomController internal constructor(context: Context) {
         safely { this.transport?.discover() }
     }
 
-    fun host(transport: NearbyTransport, game: TableGame, seats: Int = 2, name: String = "房主",
+    internal fun host(transport: NearbyTransport, game: TableGame, seats: Int = 2, name: String = "房主",
         spectator: Boolean = false, avatar: String = "p0", rules: String = "", fillComputers: Boolean = false,
-        pace: ComputerPace = ComputerPace.STANDARD) {
+        pace: ComputerPace = ComputerPace.STANDARD, brain: com.kc.board.online.AiBrain = com.kc.board.online.AiBrain.BUILT_IN) {
         if (state.phase == RoomPhase.LOBBY || state.phase == RoomPhase.PLAYING || transport == NearbyTransport.INTERNET) return
         val slots = seats.coerceIn(maxOf(2, game.seatRange.first), game.seatRange.last)
         val roomRules = if (game.isDeal) rules.takeIf { com.kc.board.shared.deal.DealGames.validRules(game, it) }
@@ -90,7 +92,14 @@ class RoomController internal constructor(context: Context) {
         val host = RoomAuthority(code, game, slots, name, spectator, avatar,
             now = SystemClock::elapsedRealtime, die = { random.nextInt(6) + 1 }, instance = nonce,
             rules = roomRules, fillComputers = game.isDeal && fillComputers, pace = pace, random = random.asKotlinRandom(),
-            post = { delay, block -> main.postDelayed({ if (generation == id) block() }, delay) }) {
+            post = { delay, block -> main.postDelayed({ if (generation == id) block() }, delay) },
+            // This phone asks the model for the computer-filled seats (its own config, or its account's server quota).
+            aiBrain = if (brain.builtIn || game !in com.kc.board.online.AiOpponents.supported || !fillComputers) null else { _, view, answer ->
+                aiScope.launch {
+                    val asked = com.kc.board.online.AiOpponents.decide(this@RoomController.context, brain, game, view)
+                    answer((asked as? com.kc.board.online.AiAnswer.Move)?.move)
+                }
+            }) {
             if (generation == id) {
                 state = it.copy(transport = transport)
                 if (it.canStart && autoStarts(it)) main.postDelayed({
@@ -268,8 +277,13 @@ class RoomController internal constructor(context: Context) {
         clearTicket(); retryUntil = 0L; state = RoomState()
         tickDetached(id)
     }
+    /** Another player sits at the table and is connected: dissolving mid-game would take their game away. */
+    private fun othersSeated() = state.members.any { it.connected && it.seat >= 0 && it.seat != state.mySeat }
+
     fun dissolve() {
         if (!state.isHost) return
+        val own = authority
+        if (own != null && own.inPlay && othersSeated()) { state = state.copy(message = RoomAuthority.IN_PLAY_DISSOLVE); return }
         if (authority != null) {
             localSignals.tryEmit(RoomSignal.CLOSED)
             leave()

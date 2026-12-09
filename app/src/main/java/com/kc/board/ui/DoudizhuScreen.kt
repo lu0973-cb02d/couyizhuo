@@ -153,7 +153,7 @@ private fun DdzSeat(view: DoudizhuView, seat: DoudizhuSeatView, name: String, co
     val active = view.active == seat.seat
     val won = view.phase == DoudizhuPhase.SETTLED && (view.lastResults.getOrNull(seat.seat) ?: 0) > 0
     FeltSeatFrame(active, modifier, winner = won) {
-        FeltSeatHeader(name + if (computer && !name.startsWith("电脑")) " · 电脑" else "", "积分 " + signedPoints(seat.score))
+        FeltSeatHeader(name + if (computer && !name.startsWith("电脑") && !name.startsWith("AI")) " · 电脑" else "", "积分 " + signedPoints(seat.score))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             if (place.isNotEmpty()) Text(place, color = FeltInk.Muted, fontSize = 10.sp)
             RoleTag(view, seat.seat)

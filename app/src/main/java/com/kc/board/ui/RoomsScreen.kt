@@ -60,6 +60,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.kc.board.net.ComputerPace
 import com.kc.board.net.LanEndpoint
 import com.kc.board.net.NearbyTransport
+import com.kc.board.net.inPlay
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
@@ -129,6 +130,7 @@ fun RoomsScreen(onBack: () -> Unit) {
     var players by rememberSaveable { mutableIntStateOf(2) }
     var dealSeats by rememberSaveable { mutableIntStateOf(4) }
     var fillComputers by rememberSaveable { mutableStateOf(true) }
+    var roomBrain by remember { mutableStateOf(com.kc.board.online.AiBrain.BUILT_IN) }
     var pace by rememberSaveable { mutableStateOf(ComputerPace.STANDARD) }
     var dealRules by rememberSaveable { mutableStateOf("") }
     var watching by rememberSaveable { mutableStateOf(false) }
@@ -336,13 +338,14 @@ fun RoomsScreen(onBack: () -> Unit) {
                         val chosen = game
                         val fill = fillComputers
                         val chosenPace = pace
-                        onlineJoin { com.kc.board.online.OnlineRooms.create(context, chosen, seats, rules, fill, chosenPace) }
+                        val ai = roomBrain.id.takeIf { it.startsWith("s:") && fill && chosen in com.kc.board.online.AiOpponents.supported }?.substring(2)
+                        onlineJoin { com.kc.board.online.OnlineRooms.create(context, chosen, seats, rules, fill, chosenPace, ai) }
                     } else controller.host(
                         transport, game, when { game == TableGame.LUDO -> players; game.isDeal -> dealSeats; else -> 2 },
                         name = playerName, spectator = watching, avatar = playerAvatar,
                         rules = dealRules.takeIf { game.isDeal && com.kc.board.shared.deal.DealGames.validRules(game, it) }
                             ?: if (game.isDeal) roomDefaultRules(game) else "",
-                        fillComputers = fillComputers, pace = pace,
+                        fillComputers = fillComputers, pace = pace, brain = roomBrain,
                     )
                     RoomOperation.JOIN -> {
                         val target = state.nearby.firstOrNull { it.id == roomId && it.transport == transport }
@@ -402,7 +405,7 @@ fun RoomsScreen(onBack: () -> Unit) {
                         if (action is TableAction.Roll) controller.roll() else controller.submit(action)
                     },
                     onBack = { boardVisible = false },
-                    scores = state.scores?.let { RoomScores(it, state.isHost, controller::adjustScore, controller::resetScores) },
+                    scores = state.scores?.let { RoomScores(it, state.isHost && !state.inPlay(), controller::adjustScore, controller::resetScores) },
                     label = if (state.transport == NearbyTransport.INTERNET) "互联网联机" else "附近联机",
                     // The member's nickname on the seat card.
                     seatName = { seat ->
@@ -568,6 +571,10 @@ fun RoomsScreen(onBack: () -> Unit) {
                 RoomChoices(range, dealSeats.coerceIn(range.first(), range.last()), { "$it 座" }) { dealSeats = it }
                 RoomSectionTitle("空座")
                 RoomChoices(listOf(true, false), fillComputers, { if (it) "允许电脑补位" else "坐满真人才开局" }) { fillComputers = it }
+                if (fillComputers && game in com.kc.board.online.AiOpponents.supported) {
+                    // An internet room is run by the server, so only the server's models can sit in it.
+                    AiBrainChoice(game, roomBrain, serverOnly = transport == NearbyTransport.INTERNET) { roomBrain = it }
+                }
                 // Computers also stand in for players who drop out, so the pace matters even without fill-in.
                 RoomSectionTitle("电脑出手（每步思考的快慢）")
                 RoomChoices(ComputerPace.entries, pace, { it.title }) { pace = it }
@@ -662,7 +669,9 @@ fun RoomsScreen(onBack: () -> Unit) {
         RoomDialog.LEAVE -> {
             val online = state.transport == NearbyTransport.INTERNET
             val canHandOver = state.isHost && state.members.count { it.connected } + state.spectatorCount > 1
-            val title = if (canHandOver) "离开或解散棋桌？" else if (state.isHost) "解散这张棋桌？" else "离开这张棋桌？"
+            // Mid-game the moderator has no power over the game: leaving is possible, dissolving is not.
+            val playing = state.isHost && state.inPlay() && state.members.any { it.connected && it.seat >= 0 && it.seat != state.mySeat }
+            val title = if (playing) "离开这张棋桌？" else if (canHandOver) "离开或解散棋桌？" else if (state.isHost) "解散这张棋桌？" else "离开这张棋桌？"
             fun clearView() {
                 dialog = null
                 boardVisible = false
@@ -671,7 +680,12 @@ fun RoomsScreen(onBack: () -> Unit) {
                 lastSeat = -1
                 notice = ""
             }
-            RoomFormDialog(title, if (state.isHost) "解散棋桌" else "离开棋桌", destructive = true, onCancel = { dialog = null }, onConfirm = {
+            if (playing) RoomFormDialog(title, "离开，对局继续", destructive = true, onCancel = { dialog = null }, onConfirm = {
+                clearView()
+                if (online) controller.leave() else controller.leaveAndKeepRoom()
+            }) {
+                RoomDetail("对局进行中，房主不能解散棋桌，也不能调整分数。离开后对局继续，主持交给下一位在线的人；本局（本手）结束后才可以解散。")
+            } else RoomFormDialog(title, if (state.isHost) "解散棋桌" else "离开棋桌", destructive = true, onCancel = { dialog = null }, onConfirm = {
                 clearView()
                 if (state.isHost) controller.dissolve() else controller.leave()
             }) {

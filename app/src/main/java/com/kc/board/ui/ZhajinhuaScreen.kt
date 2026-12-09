@@ -123,7 +123,7 @@ private fun ZjSeat(
     val settledNet = view.lastResults.getOrNull(seat.seat)?.takeIf { view.phase == ZhajinhuaPhase.SETTLED && seat.inHand }
     val betting = view.phase != ZhajinhuaPhase.SETTLED
     FeltSeatFrame(active, modifier, winner = (settledNet ?: 0) > 0) {
-        FeltSeatHeader(name + if (computer && !name.startsWith("电脑")) " · 电脑" else "", "${seat.balance}", out = out)
+        FeltSeatHeader(name + if (computer && !name.startsWith("电脑") && !name.startsWith("AI")) " · 电脑" else "", "${seat.balance}", out = out)
         // Status on the left, the three cards on the right: keeps each opponent to three short lines.
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -146,9 +146,10 @@ private fun ZjSeat(
             val shown = seat.cards
             // A folded or beaten hand that nobody saw needs no card backs; the room goes to the status tags.
             if (seat.inHand && (shown != null || !(seat.folded || seat.lost)))
-                CardRow(shown ?: List(3) { null }, Modifier.width(cardWidth * 2f).outOfPlay(out), cardWidth = cardWidth, overlap = .5f, faceUp = shown != null)
+                CardRow(shown ?: List(3) { null }, Modifier.width(cardWidth * 2f).outOfPlay(out && shown == null), cardWidth = cardWidth, overlap = .5f, faceUp = shown != null)
         }
-        seat.handName?.let { FeltTag(it, gold = view.winner == seat.seat, muted = out, small = true) }
+        // Cards turned face up are shown in full even if their seat folded or lost: everyone wants to see them.
+        seat.handName?.let { FeltTag(it, gold = view.winner == seat.seat, muted = out && seat.cards == null, small = true) }
         if (betting && seat.inHand && !out) FeltBetBadge(seat.stake, zjLastAction(view, seat.seat), amountLabel = "已下")
     }
 }
@@ -218,11 +219,11 @@ private fun ZjMySeat(view: ZhajinhuaView, seat: ZhajinhuaSeatView, name: String,
         net = net, resultText = net?.let { handResultText(it) }, compact = compact,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (seat.inHand) CardRow(seat.cards ?: List(3) { null }, Modifier.widthIn(max = cardWidth * 2.4f).outOfPlay(out), cardWidth = cardWidth, overlap = .25f, faceUp = seat.cards != null)
+            if (seat.inHand) CardRow(seat.cards ?: List(3) { null }, Modifier.widthIn(max = cardWidth * 2.4f).outOfPlay(out && seat.cards == null), cardWidth = cardWidth, overlap = .25f, faceUp = seat.cards != null)
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     seat.status(view)?.let { FeltTag(it, bad = out) }
-                    seat.handName?.let { FeltTag(it, gold = won, muted = out) }
+                    seat.handName?.let { FeltTag(it, gold = won, muted = out && seat.cards == null) }
                     if (toppedUp && view.phase == ZhajinhuaPhase.SETTLED) FeltTag("已补码")
                 }
                 if (seat.inHand && !out && view.phase != ZhajinhuaPhase.SETTLED)

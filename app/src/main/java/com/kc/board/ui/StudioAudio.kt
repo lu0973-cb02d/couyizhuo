@@ -95,8 +95,9 @@ private class AndroidStudioSound(
         if (!resumed || !settings.getBoolean("sound", true)) return 0f
         val volume = soundVolume(context)
         if (volume <= 0f) return 0f
-        if (manager != null && (manager.ringerMode != AudioManager.RINGER_MODE_NORMAL ||
-                manager.getStreamVolume(AudioManager.STREAM_MUSIC) == 0)) return 0f
+        // Game sounds follow the app's switch and the media volume, like other games; a phone set to
+        // vibrate or silent still hears the table (players turn sound off in the app or with the volume keys).
+        if (manager != null && manager.getStreamVolume(AudioManager.STREAM_MUSIC) == 0) return 0f
         return volume
     }
 

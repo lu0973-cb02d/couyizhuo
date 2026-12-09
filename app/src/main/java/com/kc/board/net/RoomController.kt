@@ -59,7 +59,7 @@ class RoomController internal constructor(context: Context) {
     internal val signals = localSignals.asSharedFlow()
     var state by mutableStateOf(ticket?.let {
         RoomState(phase = RoomPhase.DISCONNECTED, transport = it.room.transport, roomCode = it.room.id, instance = it.room.instance,
-            paused = true, message = "上次的房间可尝试重连")
+            paused = true, message = RESTORED_HINT)
     } ?: RoomState())
         private set
 
@@ -601,6 +601,8 @@ class RoomController internal constructor(context: Context) {
     private fun clearTicket() { ticket = null; preferDiscovery = false; preferences.edit().clear().apply() }
 
     companion object {
+        /** The note a remembered room starts with; the lobby card already says the same, so the page hides it there. */
+        const val RESTORED_HINT = "上次的房间可尝试重连"
         private val replays = Executors.newFixedThreadPool(2) { job -> Thread(job, "kb-room-replay").apply { isDaemon = true } }
         @Volatile private var instance: RoomController? = null
         fun get(context: Context): RoomController = instance ?: synchronized(this) {

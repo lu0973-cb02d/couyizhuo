@@ -200,7 +200,7 @@ internal fun FeltMySeat(
             }
         }
         if (!compact) Row(verticalAlignment = Alignment.CenterVertically) {
-            if (chips) { Chip(100, 16.dp, decorative = true); Spacer(Modifier.width(5.dp)) }
+            if (chips) { Chip(100, 16.dp, decorative = true, plain = true); Spacer(Modifier.width(5.dp)) }
             Text(figureLabel, color = FeltInk.Muted, fontSize = 12.sp)
             Spacer(Modifier.width(4.dp))
             Text(figure, color = FeltInk.Gold, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1)
@@ -315,7 +315,7 @@ internal fun FeltBetBadge(amount: Int, action: String?, modifier: Modifier = Mod
                     .clearAndSetSemantics { contentDescription = "$amountLabel $amount" },
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                Chip(100, if (large) 20.dp else 16.dp)
+                Chip(100, if (large) 20.dp else 16.dp, decorative = true, plain = true)
                 Text("$amount", color = if (hot) Color(0xFF2B2410) else FeltInk.Gold, fontSize = if (large) 16.sp else 13.sp,
                     fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false)
             }

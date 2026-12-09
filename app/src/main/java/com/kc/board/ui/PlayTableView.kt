@@ -148,6 +148,9 @@ internal fun PlayTableView(
     sameDeviceProfileSeat: Int? = null,
     sameDeviceName: String = "",
     onScores: (() -> Unit)? = null,
+    onEnd: (() -> Unit)? = null,
+    /** Online: who sits at a seat (the room member's nickname); null keeps the generic word. */
+    seatName: ((Int) -> String?)? = null,
 ) {
     val p = KBoardColors
     val game = session.game
@@ -189,6 +192,7 @@ internal fun PlayTableView(
     val preview = remember(liveLudo, chosen, settled) { if (liveLudo != null && chosen != null && settled) previewScript(liveLudo, chosen) else null }
     var coordinates by rememberSaveable { mutableStateOf(false) }
     var resign by rememberSaveable { mutableStateOf(false) }
+    var ending by rememberSaveable { mutableStateOf(false) }
     var showLog by rememberSaveable { mutableStateOf(false) }
     var note by rememberSaveable(game, session.revision) { mutableStateOf<String?>(null) }
 
@@ -294,7 +298,7 @@ internal fun PlayTableView(
         when {
             seat in session.resignedSeats -> "已退出"
             network && mySeat == seat -> "你"
-            network -> "棋友"
+            network -> seatName?.invoke(seat) ?: "棋友"
             mySeat != null -> if (seat == mySeat) "你" else "电脑" + (difficulty?.let { " · $it" } ?: "")
             sameDeviceProfileSeat == seat -> "你" + sameDeviceName.takeUnless { it.isBlank() || it == "棋友" }?.let { " · $it" }.orEmpty()
             else -> "同桌"
@@ -456,6 +460,8 @@ internal fun PlayTableView(
                     else -> Unit
                 }
                 onScores?.let { add(MenuEntry("计分器", onClick = it)) }
+                // A local game can be put away unfinished (认输 in 飞行棋 only takes one side out); the home card then stops saying 进行中.
+                if (onEnd != null && !finished) add(MenuEntry("结束对局") { ending = true })
                 add(MenuEntry("对局规则", onClick = onRules))
             }
             DockIcons(actions, menu)
@@ -536,6 +542,14 @@ internal fun PlayTableView(
                 TextButton(onClick = { resign = false; if (canResign) onAction(TableAction.Resign) }) { Text("确认认输", color = p.error) }
             },
             dismissButton = { TextButton(onClick = { resign = false }) { Text("继续对局", color = p.mutedInk) } },
+        )
+    if (ending)
+        AlertDialog(
+            onDismissRequest = { ending = false },
+            title = { Text("结束这局？") },
+            text = { Text("棋盘不再保留，本局不计胜负，首页不再显示「进行中」。") },
+            confirmButton = { TextButton(onClick = { ending = false; onEnd?.invoke() }) { Text("结束对局", color = p.error) } },
+            dismissButton = { TextButton(onClick = { ending = false }) { Text("继续对局", color = p.mutedInk) } },
         )
 }
 

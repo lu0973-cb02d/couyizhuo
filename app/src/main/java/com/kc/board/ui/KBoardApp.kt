@@ -215,6 +215,11 @@ fun KBoardApp() {
                                             kind, prefs, back,
                                             { rulesFrom = Page.TABLE; page = Page.GUIDE },
                                             { setupGame = kind },
+                                            {
+                                                // Leave first so the table stops (its computer turn is keyed on the page), then drop the save.
+                                                page = Page.HOME
+                                                prefs.edit().remove(dealKey(kind)).apply()
+                                            },
                                             paused = setupGame != null || page != Page.TABLE,
                                         )
                                     } else key(kind, generation) {
@@ -245,6 +250,11 @@ fun KBoardApp() {
                                                     page = Page.GUIDE
                                                 },
                                                 { setupGame = kind },
+                                                {
+                                                    page = Page.HOME
+                                                    activeTables.remove(kind)
+                                                    prefs.edit().remove(gameKey(kind)).remove("revision.${kind.name}").apply()
+                                                },
                                                 paused = setupGame != null || page != Page.TABLE,
                                             )
                                         }
@@ -365,6 +375,7 @@ private fun LocalTable(
     onBack: () -> Unit,
     onRules: () -> Unit,
     onNew: () -> Unit,
+    onEnd: () -> Unit,
     paused: Boolean,
 ) {
     var version by remember(session) { mutableIntStateOf(session.revision) }
@@ -454,6 +465,7 @@ private fun LocalTable(
         sameDeviceProfileSeat = setup.seat.takeIf { !setup.ai && session.game == TableGame.GOMOKU },
         sameDeviceName = readPlayerName(LocalContext.current),
         onScores = { showScores = true },
+        onEnd = onEnd,
     ) }
     if (showScores)
         ScoreSheetDialog(
@@ -475,6 +487,7 @@ internal fun NetworkTable(
     revision: Int = session.revision,
     scores: RoomScores? = null,
     label: String = "附近联机",
+    seatName: ((Int) -> String?)? = null,
 ) {
     var rules by rememberSaveable { mutableStateOf(false) }
     var showScores by rememberSaveable { mutableStateOf(false) }
@@ -496,6 +509,7 @@ internal fun NetworkTable(
             null,
             null,
             onScores = scores?.let { { showScores = true } },
+            seatName = seatName,
         )
 }
 

@@ -68,6 +68,7 @@ internal fun LocalDealTable(
     onBack: () -> Unit,
     onRules: () -> Unit,
     onNew: () -> Unit,
+    onEnd: () -> Unit,
     paused: Boolean,
 ) {
     val setup = remember(game) { prefs.dealSetup(game) }
@@ -88,6 +89,7 @@ internal fun LocalDealTable(
     var scores by remember(scoreKey) { mutableStateOf(LocalScores.load(prefs, scoreKey, names)) }
     var showScores by rememberSaveable { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
+    var ending by rememberSaveable { mutableStateOf(false) }
 
     fun commit() {
         table.takeSettlement()?.let { result ->
@@ -124,7 +126,11 @@ internal fun LocalDealTable(
     fun play(move: String) { message = ""; if (table.act(0, move)) commit() else message = "这一步现在不能走" }
     // Between hands it is a plain button; mid-hand it moves to the menu and says the hand is given up.
     val dock = listOfNotNull(DockAction("另开一桌", TableIcon.PLUS, onClick = onNew).takeIf { table.betweenHands })
-    val menu = listOfNotNull(MenuEntry("另开一桌（放弃本手）", onClick = onNew).takeUnless { table.betweenHands })
+    val menu = listOfNotNull(
+        MenuEntry("另开一桌（放弃本手）", onClick = onNew).takeUnless { table.betweenHands },
+        // Ends the sitting: the saved table goes, so the home card stops saying 进行中. The score book stays.
+        MenuEntry("结束牌局", onClick = { ending = true }),
+    )
     // Seats the computer refill reached after the hand just settled, read from the score book.
     val toppedUp = remember(scores, revision) { scores.toppedUpSeats() }
     when (view) {
@@ -168,6 +174,14 @@ internal fun LocalDealTable(
                 LocalScores.save(prefs, scoreKey, scores)
             },
             onDismiss = { showScores = false },
+        )
+    if (ending)
+        AlertDialog(
+            onDismissRequest = { ending = false },
+            title = { Text("结束这桌牌局？") },
+            text = { Text(if (table.betweenHands) "牌桌和筹码不再保留，首页不再显示「进行中」。计分记录会保留。" else "本手作废，牌桌和筹码不再保留，首页不再显示「进行中」。计分记录会保留。") },
+            confirmButton = { TextButton(onClick = { ending = false; onEnd() }) { Text("结束牌局", color = KBoardColors.error) } },
+            dismissButton = { TextButton(onClick = { ending = false }) { Text("继续牌局", color = KBoardColors.mutedInk) } },
         )
 }
 

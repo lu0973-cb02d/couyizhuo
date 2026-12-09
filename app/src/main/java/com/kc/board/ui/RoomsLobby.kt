@@ -65,7 +65,11 @@ internal fun Lobby(
     val sound = LocalStudioAudio.current
     val connected = state.phase == RoomPhase.PLAYING || state.phase == RoomPhase.LOBBY
     val own = state.members.firstOrNull { it.seat >= 0 && it.seat == state.mySeat }
-    val role = state.roleLabel
+    // A room remembered from last time (or still being entered) knows only its code until the host answers:
+    // its game, seats and this member's role are defaults then, so they are not shown.
+    val unsynced = state.members.isEmpty() && !state.isHost && inPlay.not() &&
+        (state.phase == RoomPhase.DISCONNECTED || state.phase == RoomPhase.JOINING)
+    val role = if (unsynced) "等待同步席位" else state.roleLabel
     val detail = when {
         state.phase == RoomPhase.DISCONNECTED -> "与房主的连接已中断。重连后将同步最新棋盘和席位。"
         state.phase == RoomPhase.JOINING -> "正在与房主同步席位和棋局。"
@@ -81,7 +85,7 @@ internal fun Lobby(
         else -> "就座后请准备，所有棋手准备好后由房主开局。"
     }
     RoomPanel {
-        RoomSectionTitle(state.game.roomTitle)
+        RoomSectionTitle(if (!unsynced) state.game.roomTitle else if (state.phase == RoomPhase.JOINING) "正在进入棋桌" else "上次的棋桌")
         RoomDetail(state.transport.roomLabel + " · " + role)
         if (state.roomCode.isNotEmpty()) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -91,7 +95,7 @@ internal fun Lobby(
             }
         }
         RoomDetail(detail)
-        if (state.game.isDeal) {
+        if (state.game.isDeal && !unsynced) {
             com.kc.board.shared.deal.DealGames.summary(state.game, state.rules).forEach { RoomDetail(it) }
             if (state.fillComputers) RoomDetail("空座由电脑补位")
         }
@@ -129,7 +133,7 @@ internal fun Lobby(
         }
     }
 
-    SeatList(state, onSwap = controller::askSwap, onReplace = controller::replaceDisconnected, onTakeOver = controller::takeOver)
+    if (!unsynced) SeatList(state, onSwap = controller::askSwap, onReplace = controller::replaceDisconnected, onTakeOver = controller::takeOver)
     if (connected) {
         if (state.mySeat < 0 && deal == null && table?.finished != true && !state.endedEarly) {
             if (state.canTakeSeat) RoomSecondary("申请上场", controller::requestSeat)
@@ -145,10 +149,13 @@ internal fun Lobby(
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         TextButton(onClick = {
             val diagnostics = buildString {
-                appendLine("弈叙 · 附近联机")
-                appendLine(state.game.roomTitle + " / " + state.transport.roomLabel + " / " + role)
+                @Suppress("DEPRECATION")
+                val version = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty()
+                appendLine("弈叙 $version · Android API ${android.os.Build.VERSION.SDK_INT}")
+                appendLine((if (unsynced) "未同步" else state.game.roomTitle) + " / " + state.transport.roomLabel + " / " + role)
                 appendLine("房间 " + state.roomCode + " / " + state.phase.name)
                 appendLine("棋手 " + state.members.count { it.connected } + " / " + state.seats + " · 旁观 " + state.spectatorCount)
+                appendLine("传输 " + state.transport.name)
                 if (table != null) appendLine("棋局步数 " + state.revision)
                 if (state.message.isNotBlank()) appendLine(state.message)
             }

@@ -99,17 +99,13 @@ private fun PartyList(
 ) {
     val p = KBoardColors
     var onlineSheet by remember { mutableStateOf<OnlineSheet?>(null) }
-    var creating by remember { mutableStateOf(false) }
+    var creating by remember { mutableStateOf<LedgerMode?>(null) }
     var deleting by remember { mutableStateOf<PartyBook?>(null) }
     var full by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
         StudioHeader("聚会记分", onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (books.isEmpty())
-                Text(
-                    "还没有账本。线下打牌时，一台手机替全桌记账：筹码模式记下注和收池，积分模式记每局输赢。",
-                    Modifier.padding(vertical = 24.dp), color = p.mutedInk, fontSize = 16.sp, lineHeight = 24.sp,
-                )
+            if (books.isEmpty()) PartyEmptyHero { creating = it }
             books.forEach { b ->
                 val shape = RoundedCornerShape(16.dp)
                 Row(
@@ -136,7 +132,7 @@ private fun PartyList(
         }
         if (full) Text("最多保留 ${PartyBooks.MAX_BOOKS} 本，请先删除旧账本。", color = p.error, fontSize = 15.sp, modifier = Modifier.padding(top = 6.dp))
         PrimaryAction("新建记分", null, true, Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
-            if (books.size >= PartyBooks.MAX_BOOKS) full = true else creating = true
+            if (books.size >= PartyBooks.MAX_BOOKS) full = true else creating = LedgerMode.CHIPS
         }
     }
     when (onlineSheet) {
@@ -144,7 +140,7 @@ private fun PartyList(
         OnlineSheet.JOIN -> OnlineJoinSheet(controller, onDismiss = { onlineSheet = null }, onStarted = { onlineSheet = null; onOnlineStarted() })
         null -> {}
     }
-    if (creating) NewPartySheet(onDismiss = { creating = false }) { creating = false; onCreated(it) }
+    creating?.let { mode -> NewPartySheet(mode, onDismiss = { creating = null }) { creating = null; onCreated(it) } }
     deleting?.let { b ->
         ConfirmDialog(
             "删除账本", "删除「${b.meta.title}」后无法恢复。", "删除", destructive = true,
@@ -188,9 +184,9 @@ internal fun Stepper(value: Int, onChange: (Int) -> Unit, min: Int, max: Int, la
 }
 
 @Composable
-private fun NewPartySheet(onDismiss: () -> Unit, onCreate: (PartyBook) -> Unit) {
+private fun NewPartySheet(initial: LedgerMode, onDismiss: () -> Unit, onCreate: (PartyBook) -> Unit) {
     val p = KBoardColors
-    var modeIdx by remember { mutableIntStateOf(0) }
+    var modeIdx by remember { mutableIntStateOf(if (initial == LedgerMode.CHIPS) 0 else 1) }
     val names = remember { mutableStateListOf("玩家1", "玩家2", "玩家3", "玩家4") }
     var chipIdx by remember { mutableIntStateOf(1) }
     var custom by remember { mutableStateOf("") }
@@ -317,6 +313,8 @@ internal fun PartyBookBody(
             color = if (chipsMode) p.amber else p.mutedInk, fontSize = 22.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(vertical = 6.dp),
         )
+        // Before anyone has bet, say what tapping a player does: the cards look like plain read-outs otherwise.
+        if (chipsMode && pot == 0) Text("点玩家下注、补码或转账", color = p.mutedInk, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (chipsMode) {
                 players.chunked(2).forEach { row ->

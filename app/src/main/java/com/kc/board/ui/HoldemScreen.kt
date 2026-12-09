@@ -142,7 +142,7 @@ private fun HeSeat(view: HoldemView, seat: HoldemSeatView, name: String, compute
         fun Outcome(modifier: Modifier = Modifier) = when {
             // A folded hand's category is left out at the showdown: "同花" next to a loss would read as beaten.
             out -> Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                FeltTag("弃牌", bad = true, small = true)
+                FeltTag("弃牌", muted = true, small = true)
                 if (net != null) Text(signedPoints(net), Modifier.weight(1f, fill = false), color = FeltInk.Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold,
                     maxLines = 1, softWrap = false)
             }

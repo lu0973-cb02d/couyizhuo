@@ -22,6 +22,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
@@ -181,7 +182,7 @@ internal fun VolumeRow() {
     var volume by remember { mutableFloatStateOf(soundVolume(context)) }
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("音量", color = KBoardColors.ink, fontSize = 15.sp)
-        Slider(
+        SlimSlider(
             value = volume, onValueChange = { volume = it },
             onValueChangeFinished = { prefs.edit().putFloat("volume", volume).apply() },
             modifier = Modifier.weight(1f).padding(horizontal = 12.dp).semantics { contentDescription = "主音量" }
@@ -326,7 +327,7 @@ private fun CropProfilePhoto(uri: String, slot: ImageSlot, editingStored: Boolea
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text("缩放", Modifier.width(40.dp), style = MaterialTheme.typography.bodySmall)
                         Text("−", style = MaterialTheme.typography.titleMedium)
-                        Slider(value = zoom, onValueChange = { zoom = it }, valueRange = 1f..4f,
+                        SlimSlider(value = zoom, onValueChange = { zoom = it }, valueRange = 1f..4f,
                             modifier = Modifier.weight(1f).padding(horizontal = 6.dp).semantics { contentDescription = "缩放" })
                         Text("+", style = MaterialTheme.typography.titleMedium)
                     }
@@ -362,7 +363,38 @@ private fun CropProfilePhoto(uri: String, slot: ImageSlot, editingStored: Boolea
 private fun LookSlider(label: String, value: Float, bounds: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.width(64.dp), style = MaterialTheme.typography.bodySmall)
-        Slider(value = value, onValueChange = onChange, valueRange = bounds,
+        SlimSlider(value = value, onValueChange = onChange, valueRange = bounds,
             modifier = Modifier.weight(1f).semantics { contentDescription = label })
     }
+}
+
+/**
+ * A quiet slider: a 4dp rounded track and a 16dp amber bead, instead of Material 3's thick track, tall bar thumb and
+ * end dot, which looked heavy on the dark settings page.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun SlimSlider(
+    value: Float, onValueChange: (Float) -> Unit, modifier: Modifier = Modifier,
+    valueRange: ClosedFloatingPointRange<Float> = 0f..1f, onValueChangeFinished: (() -> Unit)? = null,
+) {
+    val p = KBoardColors
+    val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val colors = SliderDefaults.colors(
+        thumbColor = p.amber, activeTrackColor = p.amber, inactiveTrackColor = p.divider,
+    )
+    Slider(
+        value = value, onValueChange = onValueChange, modifier = modifier, valueRange = valueRange,
+        onValueChangeFinished = onValueChangeFinished, colors = colors, interactionSource = source,
+        thumb = {
+            Box(Modifier.size(16.dp).shadow(2.dp, androidx.compose.foundation.shape.CircleShape)
+                .background(p.amber, androidx.compose.foundation.shape.CircleShape))
+        },
+        track = { state ->
+            SliderDefaults.Track(
+                sliderState = state, modifier = Modifier.height(4.dp), colors = colors,
+                drawStopIndicator = null, thumbTrackGapSize = 0.dp,
+            )
+        },
+    )
 }

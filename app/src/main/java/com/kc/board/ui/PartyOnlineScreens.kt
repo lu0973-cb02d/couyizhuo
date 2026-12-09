@@ -75,9 +75,21 @@ private fun copyCode(context: android.content.Context, code: String) {
 @Composable
 internal fun OnlinePartySection(state: PartyState, notice: String, onSheet: (OnlineSheet) -> Unit, onOpen: () -> Unit) {
     val p = KBoardColors
-    Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("多人联机记分", color = p.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        Text("每人用自己的手机记账，账本实时同步。", color = p.mutedInk, fontSize = 14.sp)
+    val card = RoundedCornerShape(22.dp)
+    Column(
+        Modifier.padding(top = 10.dp).fillMaxWidth().clip(card).background(p.surface).border(1.dp, p.divider, card).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.Top) {
+            Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(p.panel), contentAlignment = Alignment.Center) {
+                PeopleIcon(p.jade, Modifier.size(22.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column {
+                Text("多人联机记分", color = p.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text("每人用自己的手机记账，账本实时同步。", color = p.mutedInk, fontSize = 14.sp)
+            }
+        }
         if (state.phase == PartyPhase.CONNECTED || state.phase == PartyPhase.CONNECTING || state.phase == PartyPhase.DISCONNECTED) {
             val shape = RoundedCornerShape(16.dp)
             Row(
@@ -101,7 +113,6 @@ internal fun OnlinePartySection(state: PartyState, notice: String, onSheet: (Onl
             TableChoice("开联机账本", null, true, Modifier.weight(1f)) { onSheet(OnlineSheet.HOST) }
             TableChoice("加入联机账本", null, true, Modifier.weight(1f)) { onSheet(OnlineSheet.JOIN) }
         }
-        Spacer(Modifier.height(4.dp))
     }
 }
 

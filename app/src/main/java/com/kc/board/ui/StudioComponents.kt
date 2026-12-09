@@ -1,6 +1,11 @@
 package com.kc.board.ui
 
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -12,6 +17,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import kotlinx.coroutines.launch
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -239,6 +245,67 @@ internal fun EdgedScrollColumn(modifier: Modifier = Modifier, spacing: Dp = 4.dp
 }
 
 /**
+ * Tells a deliberate close of a [StudioSheet] (a swipe down, Back with no keyboard about) from one that only
+ * meant to drop the keyboard. Times come from [clock] so the rules can be tested.
+ */
+internal class SheetCloseWatch(private val clock: () -> Long = android.os.SystemClock::uptimeMillis) {
+    private var imeUp = false
+    private var imeDownAt = Long.MIN_VALUE / 2
+    private var swipedAt = Long.MIN_VALUE / 2
+
+    /** The keyboard as the sheet's window reports it; a change from up to down starts the grace period. */
+    fun keyboard(up: Boolean) {
+        if (imeUp && !up) imeDownAt = clock()
+        imeUp = up
+    }
+
+    /** The keyboard was just closed by its own key, whatever the window insets say yet. */
+    fun keyboardClosed() { imeDownAt = clock() }
+
+    /** Clears focus and hides the keyboard in the sheet's window; set by the sheet once it is composed. */
+    var dropKeyboard: () -> Unit = {}
+
+    /** The finger is dragging the sheet itself down. */
+    fun swiped() { swipedAt = clock() }
+
+    /** Whether a request to hide the sheet, arriving now, may close it. */
+    fun mayClose(keepOpen: Boolean): Boolean {
+        val now = clock()
+        if (now - swipedAt < SWIPE_MS) return true
+        if (keepOpen) return false
+        return !imeUp && now - imeDownAt >= KEYBOARD_MS
+    }
+
+    companion object {
+        /** A keyboard that sends Back for its hide key does so at once; a deliberate Back comes later. */
+        const val KEYBOARD_MS = 800L
+        /** From the last movement of a drag to the sheet settling hidden after the finger lifts. */
+        const val SWIPE_MS = 1500L
+    }
+}
+
+/**
+ * Marks [watch] while a finger on this element drags the sheet down (the sheet's own offset grows; the finger's
+ * position within the sheet barely changes, as the sheet moves with it). Observes only, consumes nothing.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+private fun Modifier.watchSwipe(watch: SheetCloseWatch, state: SheetState): Modifier = pointerInput(watch, state) {
+    val slop = viewConfiguration.touchSlop
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        val start = runCatching { state.requireOffset() }.getOrNull() ?: return@awaitEachGesture
+        var dragged = false
+        while (true) {
+            val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+            val moved = (runCatching { state.requireOffset() }.getOrNull() ?: start) - start
+            if (moved > slop) dragged = true
+            if (dragged) watch.swiped()
+            if (!change.pressed) break
+        }
+    }
+}
+
+/**
  * The bottom drawer every form and sheet uses (room forms, table setup, the score sheet): full width, at most
  * ~90% of the screen, a scrolling body and a pinned action bar. [confirm] is the one solid gold button
  * (red when [destructive]); [cancel] is a quiet text button, or - with no [confirm] - a plain outlined "close".
@@ -256,22 +323,59 @@ internal fun StudioSheet(
     onRules: (() -> Unit)? = null,
     spacing: Dp = 12.dp,
     steady: Boolean = false,
+    keepOpen: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val p = KBoardColors
-    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    // Closing the keyboard must never close the sheet. Many Chinese keyboards implement their own "hide" key by
+    // sending Back, which reached the sheet and threw the form away; a tap on the dimmed page to drop the
+    // keyboard did the same. So Back or a tap above the sheet while the keyboard is up, or within a moment of
+    // it going down, only drops the keyboard. A swipe down is a deliberate gesture and always closes the sheet.
+    // [keepOpen] (a form with typed input) additionally ignores Back and taps above it at any time: only its
+    // buttons or a swipe close it.
+    val guard by rememberUpdatedState(keepOpen)
+    val watch = remember { SheetCloseWatch() }
+    // A refused close (a tap above the sheet to drop the keyboard) still drops the keyboard.
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = {
+        it != SheetValue.Hidden || watch.mayClose(guard) || run { watch.dropKeyboard(); false }
+    })
     // The tallest body that still fits under the status bar together with the drag handle (48dp) and a
     // little air: a taller one first lays out under the status bar and then drops back, which shows as a jolt.
     val screen = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
     val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val maxHeight = minOf(screen * .9f, screen - statusBar - 72.dp)
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        // Material3 1.4 still asks to dismiss even when Hidden was refused: only a sheet that really went away (or
+        // may) closes; otherwise just drop the keyboard. The 取消 button calls [onDismiss] directly.
+        onDismissRequest = {
+            if (!state.isVisible || watch.mayClose(guard)) onDismiss() else watch.dropKeyboard()
+        },
         sheetState = state,
         containerColor = p.surface,
         contentColor = p.ink,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        dragHandle = { Box(Modifier.watchSwipe(watch, state)) { BottomSheetDefaults.DragHandle() } },
     ) {
+        // The keyboard as this sheet's window sees it, for [SheetCloseWatch.mayClose].
+        val imeUp = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
+        // Focus and keyboard of the sheet's own window (it is a separate window from the page under it).
+        val focus = androidx.compose.ui.platform.LocalFocusManager.current
+        val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+        SideEffect {
+            watch.keyboard(imeUp)
+            watch.dropKeyboard = { focus.clearFocus(); keyboard?.hide() }
+        }
+        // Back is taken here, before the sheet's own handler sees it, while it must not close the sheet: the
+        // keyboard is up or just went down (a keyboard's hide key passing Back on), or a typed form is open.
+        // Letting the sheet refuse it instead started a close animation that raced the keyboard going down.
+        var keyboardGrace by remember { mutableStateOf(true) }
+        LaunchedEffect(imeUp) {
+            if (imeUp) keyboardGrace = true
+            else { keyboardGrace = true; kotlinx.coroutines.delay(SheetCloseWatch.KEYBOARD_MS); keyboardGrace = false }
+        }
+        androidx.activity.compose.BackHandler(enabled = guard || imeUp || keyboardGrace) {
+            watch.dropKeyboard()
+        }
         // When the content grows (e.g. choosing 人机练习 adds rows), the sheet can stay at its old
         // offset on a slow phone and push the buttons off screen. Settle it again after each change.
         var contentHeight by remember { mutableIntStateOf(0) }
@@ -283,7 +387,20 @@ internal fun StudioSheet(
         // [steady] sheets (forms whose rows change with the choices, such as creating a room) keep one height,
         // so switching between a short and a long form never resizes the sheet under the finger.
         val body = if (steady) Modifier.height(maxHeight) else Modifier.heightIn(max = maxHeight)
-        Column(Modifier.fillMaxWidth().then(body).onSizeChanged { contentHeight = it.height }) {
+        Column(
+            Modifier.fillMaxWidth().then(body).onSizeChanged { contentHeight = it.height }
+                .watchSwipe(watch, state)
+                // A keyboard's own hide key arrives as Back flagged as coming from the soft keyboard: it only
+                // drops the keyboard (the focused field is inside this column, so the event passes here first).
+                .onPreviewKeyEvent { e ->
+                    val native = e.nativeKeyEvent
+                    if (native.keyCode == android.view.KeyEvent.KEYCODE_BACK && native.flags and android.view.KeyEvent.FLAG_SOFT_KEYBOARD != 0) {
+                        watch.keyboardClosed()
+                        if (native.action == android.view.KeyEvent.ACTION_UP) watch.dropKeyboard()
+                        true
+                    } else false
+                },
+        ) {
             // One height with or without the 查看规则 link, so switching to the rules never resizes the sheet.
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(

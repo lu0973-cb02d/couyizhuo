@@ -402,6 +402,10 @@ fun RoomsScreen(onBack: () -> Unit) {
                     onBack = { boardVisible = false },
                     scores = state.scores?.let { RoomScores(it, state.isHost, controller::adjustScore, controller::resetScores) },
                     label = if (state.transport == NearbyTransport.INTERNET) "互联网联机" else "附近联机",
+                    // The member's nickname on the seat card.
+                    seatName = { seat ->
+                        state.members.firstOrNull { it.seat == seat }?.let { m -> m.name + if (m.connected) "" else " · 离线" }
+                    },
                 )
             }
         }
@@ -520,9 +524,12 @@ fun RoomsScreen(onBack: () -> Unit) {
                         }, enabled = !joining)
                     }
                 }
-                val message = listOf(notice, state.message).filter(String::isNotBlank).distinct().joinToString("  ")
+                // The room card already says a remembered room can be reconnected, and its 复制连接信息 carries the
+                // diagnostics too: no second strip or copy link under it.
+                val roomNote = state.message.takeUnless { showingRoom && it == com.kc.board.net.RoomController.RESTORED_HINT }.orEmpty()
+                val message = listOf(notice, roomNote).filter(String::isNotBlank).distinct().joinToString("  ")
                 RoomNotice(message)
-                if (showingRoom || message.isNotBlank()) RoomDiagnostics(state, if (roomKey != null) state.transport else transport, endpoints.isNotEmpty()) {
+                if (!showingRoom && message.isNotBlank()) RoomDiagnostics(state, if (roomKey != null) state.transport else transport, endpoints.isNotEmpty()) {
                     copyRoomText(context, "弈叙房间诊断", it)
                 }
                 if (incoming != null && (roomKey != null || state.phase == RoomPhase.JOINING)) {

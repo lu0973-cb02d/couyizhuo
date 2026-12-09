@@ -225,6 +225,7 @@ private fun SignInSheet(onDismiss: () -> Unit, onSignedIn: (OnlineUser) -> Unit)
         confirm = if (importing) "导入身份" else "加入",
         onConfirm = ::submit,
         confirmEnabled = !busy,
+        keepOpen = busy || invite.isNotEmpty() || identity.isNotEmpty(),
     ) {
         BusyBar(busy)
         ActionChoices(listOf("邀请码加入", "导入身份码"), if (importing) 1 else 0) {
@@ -281,6 +282,7 @@ private fun EditNicknameSheet(user: OnlineUser, onDismiss: () -> Unit) {
         confirm = "保存",
         onConfirm = ::save,
         confirmEnabled = !busy && nickErr == null,
+        keepOpen = busy || nickname != user.nickname,
     ) {
         BusyBar(busy)
         AccountField(nickname, { nickname = it }, "昵称", error = nickErr, hint = "同一台服务器上不能重名", enabled = !busy,

@@ -119,6 +119,7 @@ private fun DrawScope.drawChip(
     thick: Float,
     paint: Paint,
     shadow: Boolean,
+    plain: Boolean = false,
 ) {
     val look = chipLook(denomination)
     val rx = d / 2
@@ -158,6 +159,8 @@ private fun DrawScope.drawChip(
         Offset(center.x - rx, center.y - ry),
         Size(d, ry * 2),
     )
+    // A plain chip is an icon beside a figure: a printed "100" next to "本轮已下 40" would contradict it.
+    if (plain) return
     val label = chipLabel(denomination)
     scale(1f, squash, center) {
         boardText(label, center, d * if (label.length > 2) .27f else .34f, look.text, paint)
@@ -166,12 +169,12 @@ private fun DrawScope.drawChip(
 
 /** A single chip seen from above. */
 @Composable
-internal fun Chip(denomination: Int, size: Dp, modifier: Modifier = Modifier, decorative: Boolean = false) {
+internal fun Chip(denomination: Int, size: Dp, modifier: Modifier = Modifier, decorative: Boolean = false, plain: Boolean = false) {
     val paint = remember { boardTextPaint() }
     // A decorative chip sits next to the real figure; reading its face value aloud would contradict it.
     Canvas(modifier.size(size).then(if (decorative) Modifier else Modifier.semantics { contentDescription = "筹码 $denomination" })) {
         val d = this.size.minDimension * .92f
-        drawChip(denomination, Offset(this.size.width / 2, this.size.height / 2 - d * .02f), d, 1f, 0f, paint, true)
+        drawChip(denomination, Offset(this.size.width / 2, this.size.height / 2 - d * .02f), d, 1f, 0f, paint, true, plain)
     }
 }
 

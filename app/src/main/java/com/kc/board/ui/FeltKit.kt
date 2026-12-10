@@ -377,22 +377,25 @@ internal fun ScaledFelt(modifier: Modifier, content: @Composable (Modifier) -> U
  * felt scaled by [ScaledFelt] flies along the right path.
  */
 internal class ChipFlights {
-    class Flight(val id: Long, val from: Offset, val to: Offset)
+    class Flight(val id: Long, val from: Offset, val to: Offset, val delayMs: Long = 0)
 
     internal var root: LayoutCoordinates? = null
     internal var pot: LayoutCoordinates? = null
     internal val flights = mutableStateListOf<Flight>()
     /** What each seat had in last time it was seen; a rise is a new bet. */
     internal val stakes = HashMap<Int, Int>()
+    /** Per seat, the hand last seen and whether it was settled then; see [chipPayout]. */
+    internal val payouts = HashMap<Int, Pair<Int, Boolean>>()
     private var next = 0L
 
-    fun launch(from: LayoutCoordinates) {
+    /** A chip from [from] to the pot, or from the pot to [from] when [toSeat]. */
+    fun launch(from: LayoutCoordinates, toSeat: Boolean = false, delayMs: Long = 0) {
         val r = root ?: return
         val p = pot ?: return
         if (!r.isAttached || !p.isAttached || !from.isAttached) return
         val a = r.localPositionOf(from, Offset(from.size.width / 2f, from.size.height / 2f))
         val b = r.localPositionOf(p, Offset(p.size.width / 2f, p.size.height / 2f))
-        if (flights.size < 12) flights += Flight(next++, a, b)
+        if (flights.size < 16) flights += if (toSeat) Flight(next++, b, a, delayMs) else Flight(next++, a, b, delayMs)
     }
 }
 
@@ -413,10 +416,13 @@ internal fun ChipFlightLayer(modifier: Modifier = Modifier, content: @Composable
 @Composable
 private fun FlyingChip(flight: ChipFlights.Flight, done: () -> Unit) {
     val t = remember { Animatable(0f) }
+    var shown by remember { mutableStateOf(flight.delayMs == 0L) }
     LaunchedEffect(Unit) {
+        if (flight.delayMs > 0) { delay(flight.delayMs); shown = true }
         t.animateTo(1f, tween(560, easing = FastOutSlowInEasing))
         done()
     }
+    if (!shown) return
     val size = 18.dp
     Chip(100, size, Modifier
         .offset {
@@ -451,6 +457,27 @@ internal fun Modifier.chipSource(seat: Int, amount: Int): Modifier {
         val c = coords[0]?.takeIf { it.isAttached } ?: return@LaunchedEffect
         val before = flights.stakes.put(seat, amount)
         if (motion && before != null && amount > before) flights.launch(c)
+    }
+    return onGloballyPositioned { coords[0] = it }
+}
+
+/**
+ * A seat whose hand [hand] settles with [net] (null until settled): when it settles on screen, a losing seat's chips
+ * fly to the pot (the dealer at 21点) and a winning seat is paid from it, a few chips one after another. A table that
+ * opens already settled shows nothing.
+ */
+@Composable
+internal fun Modifier.chipPayout(seat: Int, hand: Int, net: Int?): Modifier {
+    val flights = LocalChipFlights.current ?: return this
+    val motion = LocalMotion.current
+    val coords = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val settled = net != null
+    LaunchedEffect(seat, hand, settled) {
+        withFrameNanos { }
+        val c = coords[0]?.takeIf { it.isAttached } ?: return@LaunchedEffect
+        val before = flights.payouts.put(seat, hand to settled)
+        if (!motion || net == null || net == 0 || before != (hand to false)) return@LaunchedEffect
+        repeat(3) { i -> flights.launch(c, toSeat = net > 0, delayMs = i * 90L) }
     }
     return onGloballyPositioned { coords[0] = it }
 }

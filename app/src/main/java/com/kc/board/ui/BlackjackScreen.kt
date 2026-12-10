@@ -116,7 +116,7 @@ private fun Felt(
     view: BlackjackView, names: List<String>, computers: Set<Int>, me: Int?, compact: Boolean, draft: Int,
     toppedUp: Set<Int>, showReady: Boolean, modifier: Modifier,
 ) {
-    FeltSurface(modifier, TableGame.BLACKJACK) {
+    FeltSurface(modifier, TableGame.BLACKJACK) { ChipFlightLayer(Modifier.fillMaxSize()) {
       BoxWithConstraints(Modifier.fillMaxSize()) {
         // Short felts (phones while the bet composer is open) shrink the cards before anything scrolls.
         val tight = compact && maxHeight < 380.dp
@@ -148,14 +148,15 @@ private fun Felt(
                 MySeat(view, view.seats[me], names.getOrElse(me) { "你" }, when { tight -> 40.dp; compact -> 46.dp; else -> 56.dp }, draft, me in toppedUp)
         }
       }
-    }
+    } }
 }
 
 @Composable
 private fun DealerArea(view: BlackjackView, cardWidth: Dp) {
     val revealed = view.dealer.all { it != null }
     val visible = view.dealer.filterNotNull()
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    // Settled bets are collected here and winners paid from here.
+    Row(Modifier.potTarget(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.width(64.dp)) {
             Text("庄家", color = BjInk, fontWeight = FontWeight.Bold, fontSize = 15.sp)
             if (visible.isNotEmpty()) {
@@ -267,7 +268,7 @@ private fun SeatPanel(
     toppedUp: Boolean, showReady: Boolean, modifier: Modifier,
 ) {
     val active = view.waitingOn(seat)
-    FeltSeatFrame(active, modifier, corner = 14.dp, winner = (view.netOf(seat.seat) ?: 0) > 0) {
+    FeltSeatFrame(active, modifier.chipPayout(seat.seat, view.hand, view.netOf(seat.seat)), corner = 14.dp, winner = (view.netOf(seat.seat) ?: 0) > 0) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(name, Modifier.weight(1f), color = BjInk, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             // Computer seats in local play are already called "电脑 甲…"; rooms keep the tag for stand-ins.
@@ -318,7 +319,7 @@ private fun MiniSeat(
     toppedUp: Boolean, showReady: Boolean, modifier: Modifier,
 ) {
     val active = view.waitingOn(seat)
-    FeltSeatFrame(active, modifier, winner = (view.netOf(seat.seat) ?: 0) > 0) {
+    FeltSeatFrame(active, modifier.chipPayout(seat.seat, view.hand, view.netOf(seat.seat)), winner = (view.netOf(seat.seat) ?: 0) > 0) {
         Text(
             if (computer && !name.startsWith("电脑")) "$name · 电脑" else name,
             color = BjInk, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -363,7 +364,7 @@ private fun MySeat(view: BlackjackView, seat: BlackjackSeatView, name: String, c
     val active = view.waitingOn(seat)
     val net = view.netOf(seat.seat)
     FeltMySeat(
-        name, "余额", "${seat.balance}", turn = active, turnLabel = if (view.phase == BlackjackPhase.BETTING) "该你下注" else "轮到你",
+        name, "余额", "${seat.balance}", modifier = Modifier.chipPayout(seat.seat, view.hand, net), turn = active, turnLabel = if (view.phase == BlackjackPhase.BETTING) "该你下注" else "轮到你",
         // Only a settled win earns the heavy gold frame; betting and playing use the thin turn outline.
         winner = (net ?: 0) > 0,
         tags = { if (toppedUp && view.phase == BlackjackPhase.SETTLED) FeltTag("已补码") },

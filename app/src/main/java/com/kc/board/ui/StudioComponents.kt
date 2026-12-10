@@ -17,6 +17,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -380,6 +381,19 @@ internal fun StudioSheet(
     val screen = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
     val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val maxHeight = minOf(screen * .9f, screen - statusBar - 72.dp)
+    // A sheet that has slid away must also leave: its window otherwise stays up, invisible, and takes every touch
+    // and Back, so the whole app looks frozen. The usual close calls [onDismiss] at once and this never fires; it
+    // catches any path where the sheet ended Hidden but nobody asked to close it.
+    val dismissNow by rememberUpdatedState(onDismiss)
+    LaunchedEffect(state) {
+        androidx.compose.runtime.snapshotFlow { state.currentValue }.first { it == SheetValue.Expanded }
+        while (true) {
+            androidx.compose.runtime.snapshotFlow { state.currentValue == SheetValue.Hidden && state.targetValue == SheetValue.Hidden }
+                .first { it }
+            kotlinx.coroutines.delay(250)
+            if (state.currentValue == SheetValue.Hidden && state.targetValue == SheetValue.Hidden) { dismissNow(); break }
+        }
+    }
     ModalBottomSheet(
         // Material3 1.4 still asks to dismiss even when Hidden was refused: only a sheet that really went away (or
         // may) closes; otherwise just drop the keyboard. The 取消 button calls [onDismiss] directly.

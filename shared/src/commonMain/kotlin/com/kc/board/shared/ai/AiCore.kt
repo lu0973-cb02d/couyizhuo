@@ -76,8 +76,12 @@ class AiExchange(val question: AiQuestion, private val maxAttempts: Int = 2) {
                 "choice 必须是 1 到 ${question.options.size} 之间的选项编号。"))
     }
 
-    fun failed(reason: String): Step {
-        if (attempts >= maxAttempts) return Step.GiveUp(reason)
+    /**
+     * The call failed. A quick failure (a dropped connection) is asked once more; a [timedOut] one is not: a model
+     * that ran out the clock would only run it out again while the table waits.
+     */
+    fun failed(reason: String, timedOut: Boolean = false): Step {
+        if (timedOut || attempts >= maxAttempts) return Step.GiveUp(reason)
         attempts++
         return Step.Ask(base)
     }

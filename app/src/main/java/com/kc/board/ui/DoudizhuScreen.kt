@@ -54,6 +54,7 @@ internal fun DoudizhuTableView(
     Column(Modifier.fillMaxSize()) {
         TableTopBar("斗地主", mode, onBack, onRules)
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            // Wide screens put the controls beside the felt: under it, the big touch buttons would leave a strip of felt.
             val wide = maxWidth > maxHeight * 1.25f && maxWidth >= 560.dp
             val controls: @Composable () -> Unit = {
                 DdzControls(view, ::nameOf, me, canAct, message, selected, onMove, onScores, showReady,
@@ -69,13 +70,15 @@ internal fun DoudizhuTableView(
             }
             if (wide)
                 Row(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    DdzFelt(view, ::nameOf, computers, me, selected, { selected = it }, showReady, Modifier.weight(1.6f).fillMaxHeight())
+                    ScaledFelt(Modifier.weight(1.6f).fillMaxHeight()) { DdzFelt(view, ::nameOf, computers, me, selected, { selected = it }, showReady, it) }
                     Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) { controls() }
                 }
             else
-                Column(Modifier.fillMaxSize().padding(horizontal = 10.dp)) {
-                    DdzFelt(view, ::nameOf, computers, me, selected, { selected = it }, showReady, Modifier.weight(1f).fillMaxWidth().padding(top = 2.dp))
-                    controls()
+                Column(Modifier.fillMaxSize().padding(horizontal = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    ScaledFelt(Modifier.weight(1f).fillMaxWidth().padding(top = 2.dp)) { DdzFelt(view, ::nameOf, computers, me, selected, { selected = it }, showReady, it) }
+                    Column(Modifier.widthIn(max = 760.dp).fillMaxWidth()) {
+                        controls()
+                    }
                     Spacer(Modifier.height(6.dp))
                 }
         }

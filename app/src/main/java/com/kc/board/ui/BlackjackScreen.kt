@@ -86,10 +86,11 @@ internal fun BlackjackTableView(
     Column(Modifier.fillMaxSize()) {
         TableTopBar("21点", mode, onBack, onRules)
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            // Wide screens put the controls beside the felt: under it, the big touch buttons would leave a strip of felt.
             val wide = maxWidth > maxHeight * 1.25f && maxWidth >= 560.dp
             if (wide)
                 Row(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Felt(view, names, computers, me, compact = true, draft, toppedUp, showReady, Modifier.weight(1.45f).fillMaxHeight())
+                    ScaledFelt(Modifier.weight(1.45f).fillMaxHeight()) { Felt(view, names, computers, me, compact = true, draft, toppedUp, showReady, it) }
                     Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) {
                         Controls(view, names, me, canAct, message, onMove, brokeHint, onTopUp, onScores, showReady, draft) { draft = it }
                         DockIcons(dock, fullMenu)
@@ -97,10 +98,12 @@ internal fun BlackjackTableView(
                 }
             else {
                 val compact = maxHeight < 700.dp
-                Column(Modifier.fillMaxSize().padding(horizontal = 10.dp)) {
-                    Felt(view, names, computers, me, compact = compact, draft, toppedUp, showReady, Modifier.weight(1f).fillMaxWidth().padding(top = 2.dp))
-                    Controls(view, names, me, canAct, message, onMove, brokeHint, onTopUp, onScores, showReady, draft) { draft = it }
-                    DockIcons(dock, fullMenu)
+                Column(Modifier.fillMaxSize().padding(horizontal = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    ScaledFelt(Modifier.weight(1f).fillMaxWidth().padding(top = 2.dp)) { Felt(view, names, computers, me, compact = compact, draft, toppedUp, showReady, it) }
+                    Column(Modifier.widthIn(max = 760.dp).fillMaxWidth()) {
+                        Controls(view, names, me, canAct, message, onMove, brokeHint, onTopUp, onScores, showReady, draft) { draft = it }
+                        DockIcons(dock, fullMenu)
+                    }
                     Spacer(Modifier.height(6.dp))
                 }
             }
@@ -271,6 +274,7 @@ private fun SeatPanel(
             if (computer && !name.startsWith("电脑")) Text("电脑 · ", color = FeltMuted, fontSize = 10.sp)
             Text("${seat.balance}", color = FeltGold.copy(alpha = .9f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
         }
+        AiSaid(name)
         if (seat.hands.isEmpty()) {
             Text(
                 when {
@@ -320,6 +324,7 @@ private fun MiniSeat(
             color = BjInk, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         Text("${seat.balance}", color = FeltGold.copy(alpha = .9f), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, lineHeight = 12.sp)
+        AiSaid(name)
         if (seat.hands.isEmpty())
             Text(
                 when {

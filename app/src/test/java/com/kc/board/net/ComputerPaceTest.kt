@@ -13,7 +13,7 @@ class ComputerPaceTest {
         val random = Random(11)
         for (pace in ComputerPace.entries) {
             val (lo, hi) = when (pace) {
-                ComputerPace.FAST -> 600L to 1100L
+                ComputerPace.FAST -> 800L to 1300L
                 ComputerPace.STANDARD -> 1500L to 2800L
                 ComputerPace.SLOW -> 2800L to 4500L
             }
@@ -62,7 +62,7 @@ class ComputerPaceTest {
                 next.second()
                 if (host.dealRevision != before) {
                     moves++
-                    assertTrue("$pace waited $waited", waited >= if (pace == ComputerPace.FAST) 600 else 1500)
+                    assertTrue("$pace waited $waited", waited >= if (pace == ComputerPace.FAST) 800 else 1500)
                 }
             }
             assertEquals(revision + 2, host.dealRevision)

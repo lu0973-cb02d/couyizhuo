@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -36,6 +37,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.isFinite
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -131,6 +133,7 @@ internal fun FeltSeatHeader(
         extra?.invoke(this)
         Text(figure, color = FeltInk.Gold.copy(alpha = .92f * fade), fontSize = if (big) 17.sp else 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
+    AiSaid(name)
 }
 
 /**
@@ -321,5 +324,35 @@ internal fun FeltBetBadge(amount: Int, action: String?, modifier: Modifier = Mod
             }
         }
         if (action != null) FeltTag(shortBetAction(action), gold = hot, small = !large)
+    }
+}
+
+/**
+ * The felt drawn at a "design" size that suits the table and scaled up to fill the space it is given, so a tablet
+ * shows bigger cards, seats and type instead of empty cloth. Below the reference size nothing changes (phones keep
+ * their layout); above it the felt grows until either side fills, up to 1.9×. [content] gets the modifier to put on
+ * the felt. Drawing stays sharp: the scale is applied to the felt's drawing, not to a bitmap of it.
+ */
+@Composable
+internal fun ScaledFelt(modifier: Modifier, content: @Composable (Modifier) -> Unit) {
+    BoxWithConstraints(modifier) {
+        val landscape = maxWidth >= maxHeight * 1.15f
+        val refW = if (landscape) 620.dp else 360.dp
+        val refH = if (landscape) 430.dp else 540.dp
+        val zoom = minOf(maxWidth / refW, maxHeight / refH).coerceIn(1f, 1.9f)
+        if (zoom == 1f || !maxWidth.isFinite || !maxHeight.isFinite) { content(Modifier.fillMaxSize()); return@BoxWithConstraints }
+        val designW = maxWidth / zoom
+        val designH = maxHeight / zoom
+        content(
+            Modifier.layout { measurable, constraints ->
+                val placeable = measurable.measure(Constraints.fixed(designW.roundToPx(), designH.roundToPx()))
+                layout(constraints.maxWidth, constraints.maxHeight) {
+                    placeable.placeWithLayer(0, 0) {
+                        scaleX = zoom; scaleY = zoom
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f)
+                    }
+                }
+            },
+        )
     }
 }

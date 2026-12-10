@@ -53,21 +53,24 @@ internal fun ZhajinhuaTableView(
     Column(Modifier.fillMaxSize()) {
         TableTopBar("炸金花", mode, onBack, onRules)
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            // Wide screens put the controls beside the felt: under it, the big touch buttons would leave a strip of felt.
             val wide = maxWidth > maxHeight * 1.25f && maxWidth >= 560.dp
             val tall = maxHeight >= 700.dp
             if (wide)
                 Row(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ZjFelt(view, ::nameOf, computers, me, compact = true, toppedUp, showReady, Modifier.weight(1.45f).fillMaxHeight())
+                    ScaledFelt(Modifier.weight(1.45f).fillMaxHeight()) { ZjFelt(view, ::nameOf, computers, me, compact = true, toppedUp, showReady, it) }
                     Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) {
                         ZjControls(view, ::nameOf, me, canAct, message, onMove, brokeHint, onTopUp, onScores, showReady)
                         DockIcons(dock, fullMenu)
                     }
                 }
             else
-                Column(Modifier.fillMaxSize().padding(horizontal = 10.dp)) {
-                    ZjFelt(view, ::nameOf, computers, me, compact = !tall, toppedUp, showReady, Modifier.weight(1f).fillMaxWidth().padding(top = 2.dp))
-                    ZjControls(view, ::nameOf, me, canAct, message, onMove, brokeHint, onTopUp, onScores, showReady)
-                    DockIcons(dock, fullMenu)
+                Column(Modifier.fillMaxSize().padding(horizontal = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    ScaledFelt(Modifier.weight(1f).fillMaxWidth().padding(top = 2.dp)) { ZjFelt(view, ::nameOf, computers, me, compact = !tall, toppedUp, showReady, it) }
+                    Column(Modifier.widthIn(max = 760.dp).fillMaxWidth()) {
+                        ZjControls(view, ::nameOf, me, canAct, message, onMove, brokeHint, onTopUp, onScores, showReady)
+                        DockIcons(dock, fullMenu)
+                    }
                     Spacer(Modifier.height(6.dp))
                 }
         }

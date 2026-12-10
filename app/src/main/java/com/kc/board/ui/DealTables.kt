@@ -130,7 +130,7 @@ internal fun LocalDealTable(
         val before = table.revision
         // The think time is the player's chosen 人机速度 and does not depend on the motion switch, which only governs animation.
         if (seat in setup.modelSeats) {
-            val asked = aiVoice.askMove(setup.brain, game, table.view(seat))
+            val asked = aiVoice.askMove(setup.brain, game, table.view(seat), names[seat])
             if (table.revision != before) return@LaunchedEffect
             if (asked != null && table.act(seat, asked)) { commit(); return@LaunchedEffect }
             if (asked != null) aiVoice.fallback("AI 的选择现在不能执行")

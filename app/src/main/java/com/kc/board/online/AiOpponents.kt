@@ -246,7 +246,9 @@ internal object AiOpponents {
         val json = OnlineApi.call(context, "POST", "/ai/move", JSONObject().put("model", id).put("game", game.name).put("state", state))
         val move = json.optString("move").takeIf { !json.optBoolean("fallback") && it.isNotEmpty() }
             ?: return AiAnswer.Fallback(json.optString("reason").ifEmpty { "AI 没有给出着法" })
-        return AiAnswer.Move(move, json.optString("say").takeIf { it.isNotEmpty() })
+        // JSONObject.optString turns a JSON null into the word "null": a model that said nothing is no remark.
+        val say = if (json.isNull("say")) null else json.optString("say").trim().takeIf { it.isNotEmpty() && it != "null" }
+        return AiAnswer.Move(move, say)
     }
 
     fun question(game: TableGame, state: String, assist: AiAssist): AiQuestion? = when (game) {
@@ -265,7 +267,7 @@ internal object AiOpponents {
             val step = try {
                 exchange.reply(complete(model, key, messages))
             } catch (e: java.io.IOException) {
-                exchange.failed(aiFailure(e))
+                exchange.failed(aiFailure(e), timedOut = e is java.net.SocketTimeoutException || e is java.io.InterruptedIOException)
             }
             when (step) {
                 is AiExchange.Step.Chosen -> return AiAnswer.Move(step.choice.option.move, step.choice.say)

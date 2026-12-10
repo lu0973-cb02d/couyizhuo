@@ -56,20 +56,23 @@ internal fun HoldemTableView(
     Column(Modifier.fillMaxSize()) {
         TableTopBar("德州扑克", mode, onBack, onRules)
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            // Wide screens put the controls beside the felt: under it, the big touch buttons would leave a strip of felt.
             val wide = maxWidth > maxHeight * 1.25f && maxWidth >= 560.dp
             if (wide)
                 Row(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    HeFelt(view, ::nameOf, computers, me, toppedUp, Modifier.weight(1.5f).fillMaxHeight())
+                    ScaledFelt(Modifier.weight(1.5f).fillMaxHeight()) { HeFelt(view, ::nameOf, computers, me, toppedUp, it) }
                     Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) {
                         HeControls(view, ::nameOf, me, canAct, message, onMove, brokeHint, onTopUp, onScores, showReady)
                         DockIcons(dock, fullMenu)
                     }
                 }
             else
-                Column(Modifier.fillMaxSize().padding(horizontal = 10.dp)) {
-                    HeFelt(view, ::nameOf, computers, me, toppedUp, Modifier.weight(1f).fillMaxWidth().padding(top = 2.dp))
-                    HeControls(view, ::nameOf, me, canAct, message, onMove, brokeHint, onTopUp, onScores, showReady)
-                    DockIcons(dock, fullMenu)
+                Column(Modifier.fillMaxSize().padding(horizontal = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    ScaledFelt(Modifier.weight(1f).fillMaxWidth().padding(top = 2.dp)) { HeFelt(view, ::nameOf, computers, me, toppedUp, it) }
+                    Column(Modifier.widthIn(max = 760.dp).fillMaxWidth()) {
+                        HeControls(view, ::nameOf, me, canAct, message, onMove, brokeHint, onTopUp, onScores, showReady)
+                        DockIcons(dock, fullMenu)
+                    }
                     Spacer(Modifier.height(6.dp))
                 }
         }
@@ -136,6 +139,7 @@ private fun HeSeat(view: HoldemView, seat: HoldemSeatView, name: String, compute
                 fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("${seat.stack}", color = FeltInk.Gold.copy(alpha = fade), fontSize = 10.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         }
+        AiSaid(name)
         val badge = seat.inHand && !out && view.street != HoldemStreet.SETTLED && (seat.streetBet > 0 || seat.lastAction != null)
         val line = seat.status() ?: seat.lastAction ?: seat.streetBet.takeIf { it > 0 }?.let { "已下 $it" }
         @Composable
@@ -290,16 +294,36 @@ private fun HeControls(
             val high = maxOf(low, view.maxRaiseTo)
             val shown = amount.coerceIn(low, high)
             val pot = view.pots.sumOf { it.amount }
+            val already = mine?.streetBet ?: 0
+            // A pot-sized raise: call first, then put in the given share of the pot that call makes.
+            fun potRaise(share: Double) = view.toCall + ((pot + view.toCall) * share).toInt() + already
             val presets = listOfNotNull(
                 "最小" to low,
-                ("½ 池" to (view.toCall + (pot + view.toCall) / 2 + (mine?.streetBet ?: 0))).takeIf { it.second in low..high },
-                ("1 池" to (view.toCall + pot + view.toCall + (mine?.streetBet ?: 0))).takeIf { it.second in low..high },
-                "最大" to high,
+                ("⅓ 池" to potRaise(1 / 3.0)).takeIf { it.second in low..high },
+                ("½ 池" to potRaise(.5)).takeIf { it.second in low..high },
+                ("¾ 池" to potRaise(.75)).takeIf { it.second in low..high },
+                ("1 池" to potRaise(1.0)).takeIf { it.second in low..high },
+                "全部" to high,
             ).distinctBy { it.second }
             Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     presets.forEach { (label, v) -> TableChoice(label, "$v", true, Modifier.widthIn(min = 70.dp), selected = v == shown) { amount = v } }
                 }
+                // Drag for any amount; it snaps to whole big blinds except at the two ends.
+                if (high > low) androidx.compose.material3.Slider(
+                    value = shown.toFloat(),
+                    onValueChange = { raw ->
+                        val v = raw.toInt()
+                        val step = view.bigBlind.coerceAtLeast(1)
+                        amount = if (v <= low || v >= high) v.coerceIn(low, high) else (v / step * step).coerceIn(low, high)
+                    },
+                    valueRange = low.toFloat()..high.toFloat(),
+                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = "下注金额 $shown" },
+                    colors = androidx.compose.material3.SliderDefaults.colors(
+                        thumbColor = KBoardColors.amber, activeTrackColor = KBoardColors.amber,
+                        inactiveTrackColor = KBoardColors.amber.copy(alpha = .25f),
+                    ),
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     val step = view.bigBlind
                     TableChoice("−", null, shown > low, Modifier.width(52.dp).height(52.dp)) { amount = (shown - step).coerceAtLeast(low) }

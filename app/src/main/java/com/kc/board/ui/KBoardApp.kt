@@ -437,7 +437,7 @@ private fun LocalTable(
             val choose = session.planComputerTurn(setup.difficulty)
             if (animate) delay(if (setup.seat in session.resignedSeats) 110 else 320)
             val useModel = !setup.brain.builtIn && session.game in com.kc.board.online.AiOpponents.supported
-            val modelMove = if (useModel) aiVoice.ask(setup.brain, session.game, session.encode()) else null
+            val modelMove = if (useModel) aiVoice.ask(setup.brain, session.game, session.encode(), "AI · " + setup.brain.name) else null
             fun current() = version == before && session.turnSeat == actingSeat && !session.finished
             // A model move that no longer fits (or a failed model) leaves the step to the built-in computer.
             if (modelMove != null && current() && submit(modelMove, actingSeat)) return@LaunchedEffect

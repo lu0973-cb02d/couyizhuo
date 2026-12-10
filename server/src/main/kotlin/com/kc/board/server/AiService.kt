@@ -214,7 +214,8 @@ class AiService(
                 } ?: throw java.io.IOException("模型响应超时")
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
-                when (val next = exchange.failed(aiFailure(e))) {
+                val timedOut = e is java.net.http.HttpTimeoutException || e is java.net.SocketTimeoutException || e.message == "模型响应超时"
+                when (val next = exchange.failed(aiFailure(e), timedOut)) {
                     is AiExchange.Step.Ask -> { messages = next.messages; continue }
                     else -> return next
                 }

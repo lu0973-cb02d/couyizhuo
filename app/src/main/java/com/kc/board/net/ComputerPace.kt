@@ -9,7 +9,7 @@ import kotlin.random.Random
  * compares take longer, and getting ready for the next hand is quicker.
  */
 enum class ComputerPace(val title: String, private val minMs: Int, private val maxMs: Int, private val weightyMs: Int) {
-    FAST("快", 600, 1100, 300),
+    FAST("快", 800, 1300, 300),
     STANDARD("标准", 1500, 2800, 1000),
     SLOW("慢", 2800, 4500, 1500);
 

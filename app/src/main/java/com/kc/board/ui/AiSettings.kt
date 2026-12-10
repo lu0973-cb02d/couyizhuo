@@ -1,6 +1,7 @@
 package com.kc.board.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -308,7 +309,16 @@ private fun AiModelEditor(initial: LocalAiModel, onClose: () -> Unit) {
         onConfirm = {
             val problem = AiOpponents.check(name, url, model)
             if (problem != null) note = problem
-            else { AiOpponents.saveLocal(context, current(), key.takeIf { it.isNotBlank() }); onClose() }
+            // The key is sealed with the Android Keystore, which on some phones takes seconds the first time:
+            // never on the main thread.
+            else if (!testing) {
+                testing = true
+                val m = current(); val k = key.takeIf { it.isNotBlank() }
+                scope.launch {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { AiOpponents.saveLocal(context, m, k) }
+                    onClose()
+                }
+            }
         },
         keepOpen = key.isNotEmpty() || name != initial.name || url != initial.baseUrl || model != initial.model,
         spacing = 6.dp,
@@ -363,20 +373,23 @@ private fun AiModelEditor(initial: LocalAiModel, onClose: () -> Unit) {
 internal class AiVoice(private val context: android.content.Context) {
     private var lastNote = 0L
 
-    /** The move the model chose (in the game's encoding, decoded for board games), or null after a fallback note. */
-    suspend fun ask(brain: AiBrain, game: TableGame, state: String): com.kc.board.shared.table.TableAction? =
+    /**
+     * The move the model chose (in the game's encoding, decoded for board games), or null after a fallback note.
+     * What the model says goes on its seat as a speech bubble, under [speaker], the name that seat shows.
+     */
+    suspend fun ask(brain: AiBrain, game: TableGame, state: String, speaker: String): com.kc.board.shared.table.TableAction? =
         when (val answer = AiOpponents.decide(context, brain, game, state)) {
             is com.kc.board.online.AiAnswer.Move -> {
-                answer.say?.let { say(brain.name + "：" + it) }
+                answer.say?.let { AiSpeech.say(speaker, it) }
                 com.kc.board.shared.table.TableAction.decode(answer.move) ?: run { fallback("AI 的着法无法识别"); null }
             }
             is com.kc.board.online.AiAnswer.Fallback -> { fallback(answer.reason); null }
         }
 
     /** For card tables: the move string itself. */
-    suspend fun askMove(brain: AiBrain, game: TableGame, view: String): String? =
+    suspend fun askMove(brain: AiBrain, game: TableGame, view: String, speaker: String): String? =
         when (val answer = AiOpponents.decide(context, brain, game, view)) {
-            is com.kc.board.online.AiAnswer.Move -> { answer.say?.let { say(brain.name + "：" + it) }; answer.move }
+            is com.kc.board.online.AiAnswer.Move -> { answer.say?.let { AiSpeech.say(speaker, it) }; answer.move }
             is com.kc.board.online.AiAnswer.Fallback -> { fallback(answer.reason); null }
         }
 
@@ -394,4 +407,43 @@ internal class AiVoice(private val context: android.content.Context) {
 internal fun rememberAiVoice(): AiVoice {
     val context = LocalContext.current
     return remember { AiVoice(context.applicationContext) }
+}
+
+/** What the AI opponents just said, by the name their seat shows, and when. */
+internal object AiSpeech {
+    const val SHOW_MS = 8000L
+    val said = androidx.compose.runtime.mutableStateMapOf<String, Pair<String, Long>>()
+    fun say(speaker: String, text: String) {
+        val clean = text.trim()
+        if (clean.isEmpty() || clean == "null") return
+        said[speaker] = clean to android.os.SystemClock.uptimeMillis()
+    }
+}
+
+/**
+ * What [speaker] said in the last few seconds, as a small speech bubble on its seat (white on the felt, amber on a
+ * board's name card); nothing otherwise. It goes away on its own after [AiSpeech.SHOW_MS].
+ */
+@Composable
+internal fun AiSaid(speaker: String, onFelt: Boolean = true) {
+    val entry = AiSpeech.said[speaker] ?: return
+    var shown by remember(entry) { mutableStateOf(android.os.SystemClock.uptimeMillis() - entry.second < AiSpeech.SHOW_MS) }
+    LaunchedEffect(entry) {
+        val left = AiSpeech.SHOW_MS - (android.os.SystemClock.uptimeMillis() - entry.second)
+        if (left > 0) kotlinx.coroutines.delay(left)
+        shown = false
+    }
+    androidx.compose.animation.AnimatedVisibility(shown, enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut()) {
+        Text(
+            "「${entry.first}」",
+            Modifier.padding(top = 2.dp)
+                .background(
+                    if (onFelt) androidx.compose.ui.graphics.Color.White.copy(alpha = .9f) else KBoardColors.amber.copy(alpha = .22f),
+                    androidx.compose.foundation.shape.RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp, bottomEnd = 10.dp, bottomStart = 2.dp),
+                )
+                .padding(horizontal = 7.dp, vertical = 2.dp),
+            color = if (onFelt) androidx.compose.ui.graphics.Color(0xFF2B2410) else KBoardColors.ink,
+            fontSize = 11.sp, lineHeight = 14.sp, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        )
+    }
 }

@@ -211,6 +211,7 @@ internal fun PlayerStrip(cards: List<SeatCard>, modifier: Modifier = Modifier) {
                     overflow = TextOverflow.Ellipsis,
                 )
                 card.detail?.let { Spacer(Modifier.height(2.dp)); it() }
+                AiSaid(card.role, onFelt = false)
             }
         }
     }

@@ -45,9 +45,16 @@ class AiQuestionTest {
     @Test fun exchangeRetriesAFailedCallOnce() {
         val q = AiQuestion("s", "u", listOf(AiOption("a", "A"), AiOption("b", "B")))
         val x = AiExchange(q); x.start()
-        assertIs<AiExchange.Step.Ask>(x.failed("超时"))
+        assertIs<AiExchange.Step.Ask>(x.failed("连接中断"))
         val chosen = assertIs<AiExchange.Step.Chosen>(x.reply("{\"choice\":2}"))
         assertEquals("b", chosen.choice.option.move)
+    }
+
+    @Test fun aTimedOutCallIsNotAskedAgain() {
+        val q = AiQuestion("s", "u", listOf(AiOption("a", "A"), AiOption("b", "B")))
+        val x = AiExchange(q); x.start()
+        // A model that ran out the clock would only do it again while the table waits: hand over at once.
+        assertEquals("模型接口响应超时", assertIs<AiExchange.Step.GiveUp>(x.failed("模型接口响应超时", timedOut = true)).reason)
     }
 
     // ---------------------------------------------------------------- xiangqi

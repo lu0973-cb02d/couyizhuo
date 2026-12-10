@@ -56,6 +56,7 @@ internal fun DoudizhuTableView(
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             // Wide screens put the controls beside the felt: under it, the big touch buttons would leave a strip of felt.
             val wide = maxWidth > maxHeight * 1.25f && maxWidth >= 560.dp
+            val tablet = maxWidth >= 600.dp
             val controls: @Composable () -> Unit = {
                 DdzControls(view, ::nameOf, me, canAct, message, selected, onMove, onScores, showReady,
                     onHint = {
@@ -70,12 +71,12 @@ internal fun DoudizhuTableView(
             }
             if (wide)
                 Row(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ScaledFelt(Modifier.weight(1.6f).fillMaxHeight()) { DdzFelt(view, ::nameOf, computers, me, selected, { selected = it }, showReady, it) }
+                    ScaledFelt(Modifier.weight(1.6f).fillMaxHeight()) { DdzFelt(view, ::nameOf, computers, me, selected, { selected = it }, showReady, sides = true, it) }
                     Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) { controls() }
                 }
             else
                 Column(Modifier.fillMaxSize().padding(horizontal = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    ScaledFelt(Modifier.weight(1f).fillMaxWidth().padding(top = 2.dp)) { DdzFelt(view, ::nameOf, computers, me, selected, { selected = it }, showReady, it) }
+                    ScaledFelt(Modifier.weight(1f).fillMaxWidth().padding(top = 2.dp)) { DdzFelt(view, ::nameOf, computers, me, selected, { selected = it }, showReady, sides = tablet, it) }
                     Column(Modifier.widthIn(max = 760.dp).fillMaxWidth()) {
                         controls()
                     }
@@ -111,6 +112,7 @@ private fun DdzFelt(
     selected: Set<Int>,
     onSelect: (Set<Int>) -> Unit,
     showReady: Boolean,
+    sides: Boolean,
     modifier: Modifier,
 ) {
     val anchor = me ?: 0
@@ -119,8 +121,16 @@ private fun DdzFelt(
     FeltSurface(modifier, TableGame.DOUDIZHU) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val tight = maxHeight < 380.dp
+            val sidesFit = sides && maxWidth >= 360.dp && maxHeight >= 340.dp
             Column(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = if (tight) 6.dp else 10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (sidesFit)
+                    // A wide felt seats 上家 on the left and 下家 on the right, the plays between them.
+                    Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        DdzSeat(view, view.seats[left], nameOf(left), left in computers, "上家", showReady, Modifier.weight(.27f))
+                        Column(Modifier.weight(.46f).verticalScroll(rememberScrollState())) { DdzCenter(view, nameOf) }
+                        DdzSeat(view, view.seats[right], nameOf(right), right in computers, "下家", showReady, Modifier.weight(.27f))
+                    }
+                else Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     EqualHeightRow(2, 2, 8.dp) { i, cell ->
                         val seat = if (i == 0) left else right
                         DdzSeat(view, view.seats[seat], nameOf(seat), seat in computers, if (i == 0) "上家" else "下家", showReady, cell)

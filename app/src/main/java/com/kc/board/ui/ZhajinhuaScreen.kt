@@ -55,10 +55,11 @@ internal fun ZhajinhuaTableView(
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             // Wide screens put the controls beside the felt: under it, the big touch buttons would leave a strip of felt.
             val wide = maxWidth > maxHeight * 1.25f && maxWidth >= 560.dp
+            val tablet = maxWidth >= 600.dp
             val tall = maxHeight >= 700.dp
             if (wide)
                 Row(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ScaledFelt(Modifier.weight(1.45f).fillMaxHeight()) { ZjFelt(view, ::nameOf, computers, me, compact = true, toppedUp, showReady, it) }
+                    ScaledFelt(Modifier.weight(1.45f).fillMaxHeight()) { ZjFelt(view, ::nameOf, computers, me, compact = true, toppedUp, showReady, ring = true, it) }
                     Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) {
                         ZjControls(view, ::nameOf, me, canAct, message, onMove, brokeHint, onTopUp, onScores, showReady)
                         DockIcons(dock, fullMenu)
@@ -66,7 +67,7 @@ internal fun ZhajinhuaTableView(
                 }
             else
                 Column(Modifier.fillMaxSize().padding(horizontal = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    ScaledFelt(Modifier.weight(1f).fillMaxWidth().padding(top = 2.dp)) { ZjFelt(view, ::nameOf, computers, me, compact = !tall, toppedUp, showReady, it) }
+                    ScaledFelt(Modifier.weight(1f).fillMaxWidth().padding(top = 2.dp)) { ZjFelt(view, ::nameOf, computers, me, compact = !tall, toppedUp, showReady, ring = tablet, it) }
                     Column(Modifier.widthIn(max = 760.dp).fillMaxWidth()) {
                         ZjControls(view, ::nameOf, me, canAct, message, onMove, brokeHint, onTopUp, onScores, showReady)
                         DockIcons(dock, fullMenu)
@@ -90,12 +91,20 @@ private fun ZhajinhuaSeatView.status(view: ZhajinhuaView): String? = when {
 @Composable
 private fun ZjFelt(
     view: ZhajinhuaView, nameOf: (Int) -> String, computers: Set<Int>, me: Int?, compact: Boolean,
-    toppedUp: Set<Int>, showReady: Boolean, modifier: Modifier,
+    toppedUp: Set<Int>, showReady: Boolean, ring: Boolean, modifier: Modifier,
 ) {
-    FeltSurface(modifier, TableGame.ZHAJINHUA) {
+    FeltSurface(modifier, TableGame.ZHAJINHUA) { ChipFlightLayer(Modifier.fillMaxSize()) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val tight = compact && maxHeight < 380.dp
             val feltWidth = maxWidth
+            // Opponents in playing order from the player's left, so the table reads clockwise around them.
+            val n = view.seats.size
+            val anchor = me ?: -1
+            val clockwise = (1..n).map { view.seats[(anchor + it + n) % n] }.filter { it.seat != me }
+            if (ring && clockwise.size >= 3 && maxWidth >= 360.dp && maxHeight >= 380.dp) {
+                ZjRing(view, clockwise, nameOf, computers, me, toppedUp, showReady)
+                return@BoxWithConstraints
+            }
             Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = if (tight) 8.dp else 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     val others = view.seats.filter { it.seat != me }
@@ -113,6 +122,30 @@ private fun ZjFelt(
                 if (me != null) ZjMySeat(view, view.seats[me], nameOf(me), if (tight) 40.dp else 54.dp, me in toppedUp, compact = tight)
             }
         }
+    } }
+}
+
+/** A wide felt seats them round it: one on the left, the rest across the top, one on the right. */
+@Composable
+private fun ZjRing(view: ZhajinhuaView, clockwise: List<ZhajinhuaSeatView>, nameOf: (Int) -> String, computers: Set<Int>, me: Int?, toppedUp: Set<Int>, showReady: Boolean) {
+    val top = clockwise.subList(1, clockwise.size - 1)
+    @Composable
+    fun seat(s: ZhajinhuaSeatView, modifier: Modifier) = ZjSeat(view, s, nameOf(s.seat), s.seat in computers, 24.dp, s.seat in toppedUp, showReady, modifier)
+    Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            EqualHeightRow(top.size, top.size, 6.dp, Modifier.fillMaxWidth(if (top.size <= 2) .3f * top.size + .04f else 1f)) { i, cell -> seat(top[i], cell) }
+        }
+        Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            seat(clockwise.first(), Modifier.weight(.3f))
+            Column(Modifier.weight(.4f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                ZjPot(view)
+                view.log.lastOrNull()?.let {
+                    Text(it.withNames(view.seats.size, nameOf), color = FeltInk.Ink, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                }
+            }
+            seat(clockwise.last(), Modifier.weight(.3f))
+        }
+        if (me != null) ZjMySeat(view, view.seats[me], nameOf(me), 54.dp, me in toppedUp)
     }
 }
 
@@ -125,7 +158,7 @@ private fun ZjSeat(
     val out = seat.folded || seat.lost
     val settledNet = view.lastResults.getOrNull(seat.seat)?.takeIf { view.phase == ZhajinhuaPhase.SETTLED && seat.inHand }
     val betting = view.phase != ZhajinhuaPhase.SETTLED
-    FeltSeatFrame(active, modifier, winner = (settledNet ?: 0) > 0) {
+    FeltSeatFrame(active, modifier.chipSource(seat.seat, seat.stake), winner = (settledNet ?: 0) > 0) {
         FeltSeatHeader(name + if (computer && !name.startsWith("电脑") && !name.startsWith("AI")) " · 电脑" else "", "${seat.balance}", out = out)
         // Status on the left, the three cards on the right: keeps each opponent to three short lines.
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -181,7 +214,7 @@ internal fun zjLastAction(view: ZhajinhuaView, seat: Int): String? {
 private fun ZjPot(view: ZhajinhuaView) {
     Column(Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.semantics { contentDescription = "底池 ${view.pot}" }) {
+            modifier = Modifier.potTarget().semantics { contentDescription = "底池 ${view.pot}" }) {
             if (view.pot > 0) ChipStack(view.pot, chipSize = 24.dp)
             Text("底池 ${view.pot}", color = FeltInk.Gold, fontSize = 17.sp, fontWeight = FontWeight.Bold)
         }
@@ -217,7 +250,7 @@ private fun ZjMySeat(view: ZhajinhuaView, seat: ZhajinhuaSeatView, name: String,
     val won = (net ?: 0) > 0
     val out = seat.folded || seat.lost
     FeltMySeat(
-        name, "余额", "${seat.balance}", turn = view.active == seat.seat, winner = won,
+        name, "余额", "${seat.balance}", modifier = Modifier.chipSource(seat.seat, seat.stake), turn = view.active == seat.seat, winner = won,
         tags = { if (view.dealer == seat.seat) FeltTag("庄", gold = true) },
         net = net, resultText = net?.let { handResultText(it) }, compact = compact,
     ) {

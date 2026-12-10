@@ -40,6 +40,18 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.isFinite
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.unit.IntOffset
 
 /** Colours and small pieces shared by the card tables drawn on felt. */
 internal object FeltInk {
@@ -355,4 +367,90 @@ internal fun ScaledFelt(modifier: Modifier, content: @Composable (Modifier) -> U
             },
         )
     }
+}
+
+// ---------------------------------------------------------------- chips flying into the pot
+
+/**
+ * Chips in flight on one felt. A seat that puts more in ([chipSource]) sends a chip across the cloth to the pot
+ * ([potTarget]); [ChipFlightLayer] draws them over the felt. Positions are taken in the layer's own coordinates, so a
+ * felt scaled by [ScaledFelt] flies along the right path.
+ */
+internal class ChipFlights {
+    class Flight(val id: Long, val from: Offset, val to: Offset)
+
+    internal var root: LayoutCoordinates? = null
+    internal var pot: LayoutCoordinates? = null
+    internal val flights = mutableStateListOf<Flight>()
+    /** What each seat had in last time it was seen; a rise is a new bet. */
+    internal val stakes = HashMap<Int, Int>()
+    private var next = 0L
+
+    fun launch(from: LayoutCoordinates) {
+        val r = root ?: return
+        val p = pot ?: return
+        if (!r.isAttached || !p.isAttached || !from.isAttached) return
+        val a = r.localPositionOf(from, Offset(from.size.width / 2f, from.size.height / 2f))
+        val b = r.localPositionOf(p, Offset(p.size.width / 2f, p.size.height / 2f))
+        if (flights.size < 12) flights += Flight(next++, a, b)
+    }
+}
+
+internal val LocalChipFlights = staticCompositionLocalOf<ChipFlights?> { null }
+
+/** The felt's content with flying chips drawn over it. */
+@Composable
+internal fun ChipFlightLayer(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
+    val flights = remember { ChipFlights() }
+    CompositionLocalProvider(LocalChipFlights provides flights) {
+        Box(modifier.onGloballyPositioned { flights.root = it }) {
+            content()
+            flights.flights.forEach { f -> key(f.id) { FlyingChip(f) { flights.flights.remove(f) } } }
+        }
+    }
+}
+
+@Composable
+private fun FlyingChip(flight: ChipFlights.Flight, done: () -> Unit) {
+    val t = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        t.animateTo(1f, tween(560, easing = FastOutSlowInEasing))
+        done()
+    }
+    val size = 18.dp
+    Chip(100, size, Modifier
+        .offset {
+            val half = size.toPx() / 2
+            val x = flight.from.x + (flight.to.x - flight.from.x) * t.value - half
+            val y = flight.from.y + (flight.to.y - flight.from.y) * t.value - half
+            IntOffset(x.toInt(), y.toInt())
+        }
+        .graphicsLayer { alpha = 1f - .7f * t.value; scaleX = 1f - .2f * t.value; scaleY = scaleX },
+        decorative = true, plain = true)
+}
+
+/** Where chips land. */
+@Composable
+internal fun Modifier.potTarget(): Modifier {
+    val flights = LocalChipFlights.current ?: return this
+    return onGloballyPositioned { flights.pot = it }
+}
+
+/**
+ * A seat whose chips in this hand are [amount]: when that rises, a chip flies from here to the pot. The first value a
+ * seat shows, and any fall (a new hand), only sets the baseline. Copies composed just to be measured are never placed,
+ * so they never fly or move the baseline.
+ */
+@Composable
+internal fun Modifier.chipSource(seat: Int, amount: Int): Modifier {
+    val flights = LocalChipFlights.current ?: return this
+    val motion = LocalMotion.current
+    val coords = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    LaunchedEffect(seat, amount) {
+        withFrameNanos { }   // after the layout that placed this copy
+        val c = coords[0]?.takeIf { it.isAttached } ?: return@LaunchedEffect
+        val before = flights.stakes.put(seat, amount)
+        if (motion && before != null && amount > before) flights.launch(c)
+    }
+    return onGloballyPositioned { coords[0] = it }
 }

@@ -58,9 +58,12 @@ internal fun HoldemTableView(
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             // Wide screens put the controls beside the felt: under it, the big touch buttons would leave a strip of felt.
             val wide = maxWidth > maxHeight * 1.25f && maxWidth >= 560.dp
+            // Seats round the felt on a wide screen or an upright tablet, decided by the screen so the layout
+            // never flips as the controls come and go.
+            val tablet = maxWidth >= 600.dp
             if (wide)
                 Row(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ScaledFelt(Modifier.weight(1.5f).fillMaxHeight()) { HeFelt(view, ::nameOf, computers, me, toppedUp, it) }
+                    ScaledFelt(Modifier.weight(1.5f).fillMaxHeight()) { HeFelt(view, ::nameOf, computers, me, toppedUp, ring = true, it) }
                     Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) {
                         HeControls(view, ::nameOf, me, canAct, message, onMove, brokeHint, onTopUp, onScores, showReady)
                         DockIcons(dock, fullMenu)
@@ -68,7 +71,7 @@ internal fun HoldemTableView(
                 }
             else
                 Column(Modifier.fillMaxSize().padding(horizontal = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    ScaledFelt(Modifier.weight(1f).fillMaxWidth().padding(top = 2.dp)) { HeFelt(view, ::nameOf, computers, me, toppedUp, it) }
+                    ScaledFelt(Modifier.weight(1f).fillMaxWidth().padding(top = 2.dp)) { HeFelt(view, ::nameOf, computers, me, toppedUp, ring = tablet, it) }
                     Column(Modifier.widthIn(max = 760.dp).fillMaxWidth()) {
                         HeControls(view, ::nameOf, me, canAct, message, onMove, brokeHint, onTopUp, onScores, showReady)
                         DockIcons(dock, fullMenu)
@@ -92,11 +95,19 @@ private fun HoldemSeatView.status(): String? = when {
 }
 
 @Composable
-private fun HeFelt(view: HoldemView, nameOf: (Int) -> String, computers: Set<Int>, me: Int?, toppedUp: Set<Int>, modifier: Modifier) {
-    FeltSurface(modifier, TableGame.HOLDEM) {
+private fun HeFelt(view: HoldemView, nameOf: (Int) -> String, computers: Set<Int>, me: Int?, toppedUp: Set<Int>, ring: Boolean, modifier: Modifier) {
+    FeltSurface(modifier, TableGame.HOLDEM) { ChipFlightLayer(Modifier.fillMaxSize()) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val tight = maxHeight < 380.dp
             val width = maxWidth
+            // Opponents in playing order from the player's left, so the table reads clockwise around them.
+            val n = view.seats.size
+            val anchor = me ?: -1
+            val clockwise = (1..n).map { view.seats[(anchor + it + n) % n] }.filter { it.seat != me }
+            if (ring && clockwise.size >= 3 && maxWidth >= 360.dp && maxHeight >= 380.dp) {
+                HeRing(view, clockwise, nameOf, computers, me, toppedUp, crowded = n > 6 && maxHeight < 500.dp)
+                return@BoxWithConstraints
+            }
             Column(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = if (tight) 6.dp else 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 // Opponents scroll if there are many; the board and pots stay in view.
                 Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -124,6 +135,35 @@ private fun HeFelt(view: HoldemView, nameOf: (Int) -> String, computers: Set<Int
                 if (me != null) HeMySeat(view, view.seats[me], nameOf(me), if (crowded) 40.dp else 54.dp, me in toppedUp, compact = crowded)
             }
         }
+    } }
+}
+
+/** A wide felt seats the opponents round it: up the left side, across the top, down the right side. */
+@Composable
+private fun HeRing(view: HoldemView, clockwise: List<HoldemSeatView>, nameOf: (Int) -> String, computers: Set<Int>, me: Int?, toppedUp: Set<Int>, crowded: Boolean) {
+    val k = if (clockwise.size >= 7) 2 else 1
+    val left = clockwise.take(k).reversed()
+    val top = clockwise.subList(k, clockwise.size - k)
+    val right = clockwise.takeLast(k)
+    @Composable
+    fun seat(s: HoldemSeatView, modifier: Modifier, short: Boolean) = HeSeat(view, s, nameOf(s.seat), s.seat in computers,
+        shortTags = short || view.roles(s.seat).size > 1, toppedUp = s.seat in toppedUp, modifier = modifier, compact = crowded)
+    Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (top.isNotEmpty())
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                // One or two seats across the top keep a seat's width instead of stretching over the felt.
+                EqualHeightRow(top.size, top.size, 6.dp, Modifier.fillMaxWidth(if (top.size <= 2) .3f * top.size + .04f else 1f)) { i, cell ->
+                    seat(top[i], cell, short = top.size >= 4)
+                }
+            }
+        Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(.28f), verticalArrangement = Arrangement.spacedBy(6.dp)) { left.forEach { seat(it, Modifier.fillMaxWidth(), short = true) } }
+            BoxWithConstraints(Modifier.weight(.44f), contentAlignment = Alignment.Center) {
+                HeBoard(view, nameOf, minOf(if (crowded) 34.dp else 40.dp, (maxWidth - 20.dp) / 5), narrow = true)
+            }
+            Column(Modifier.weight(.28f), verticalArrangement = Arrangement.spacedBy(6.dp)) { right.forEach { seat(it, Modifier.fillMaxWidth(), short = true) } }
+        }
+        if (me != null) HeMySeat(view, view.seats[me], nameOf(me), if (crowded) 44.dp else 54.dp, me in toppedUp, compact = crowded)
     }
 }
 
@@ -133,7 +173,7 @@ private fun HeSeat(view: HoldemView, seat: HoldemSeatView, name: String, compute
     val out = seat.folded
     val net = view.lastResults.getOrNull(seat.seat)?.takeIf { view.street == HoldemStreet.SETTLED && seat.inHand }
     val fade = if (out) OUT_FADE else 1f
-    FeltSeatFrame(active, modifier, winner = (net ?: 0) > 0) {
+    FeltSeatFrame(active, modifier.chipSource(seat.seat, seat.handBet), winner = (net ?: 0) > 0) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(name + if (computer && !name.startsWith("电脑") && !name.startsWith("AI")) " · 电脑" else "", Modifier.weight(1f), color = FeltInk.Ink.copy(alpha = fade), fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -176,7 +216,7 @@ private fun HeSeat(view: HoldemView, seat: HoldemSeatView, name: String, compute
 }
 
 @Composable
-private fun HeBoard(view: HoldemView, nameOf: (Int) -> String, cardWidth: Dp, showLog: Boolean = true) {
+private fun HeBoard(view: HoldemView, nameOf: (Int) -> String, cardWidth: Dp, showLog: Boolean = true, narrow: Boolean = false) {
     Column(Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.semantics { contentDescription = "公共牌 ${view.board.size} 张" }) {
             for (i in 0 until 5) {
@@ -186,17 +226,20 @@ private fun HeBoard(view: HoldemView, nameOf: (Int) -> String, cardWidth: Dp, sh
             }
         }
         val total = view.pots.sumOf { it.amount }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.potTarget(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (total > 0) ChipStack(total, chipSize = 20.dp)
             Text("底池 $total", color = FeltInk.Gold, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-            Text("${view.street.title} · 盲注 ${view.smallBlind}/${view.bigBlind}", color = FeltInk.Muted, fontSize = 11.sp)
+            if (!narrow) Text("${view.street.title} · 盲注 ${view.smallBlind}/${view.bigBlind}", color = FeltInk.Muted, fontSize = 11.sp)
         }
+        // Between two columns of seats the street goes under the pot.
+        if (narrow) Text("${view.street.title} · 盲注 ${view.smallBlind}/${view.bigBlind}", color = FeltInk.Muted, fontSize = 11.sp)
         if (view.pots.size > 1)
             Text(view.pots.mapIndexed { i, p -> (if (i == 0) "主池 " else "边池 $i ") + p.amount }.joinToString(" · "),
                 color = FeltInk.Muted, fontSize = 10.5.sp, textAlign = TextAlign.Center)
         if (view.street == HoldemStreet.SETTLED)
             view.results.forEach { Text(it.withNames(view.seats.size, nameOf), color = FeltInk.Ink, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center) }
-        else if (showLog) view.log.lastOrNull()?.let { Text(it.withNames(view.seats.size, nameOf), color = FeltInk.Muted, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        else if (showLog) view.log.lastOrNull()?.let { Text(it.withNames(view.seats.size, nameOf), color = FeltInk.Muted, fontSize = 10.5.sp, maxLines = if (narrow) 2 else 1,
+            overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center) }
     }
 }
 
@@ -204,7 +247,7 @@ private fun HeBoard(view: HoldemView, nameOf: (Int) -> String, cardWidth: Dp, sh
 private fun HeMySeat(view: HoldemView, seat: HoldemSeatView, name: String, cardWidth: Dp, toppedUp: Boolean, compact: Boolean = false) {
     val net = view.lastResults.getOrNull(seat.seat)?.takeIf { view.street == HoldemStreet.SETTLED && seat.inHand }
     FeltMySeat(
-        name, "余额", "${seat.stack}", turn = view.active == seat.seat, winner = (net ?: 0) > 0,
+        name, "余额", "${seat.stack}", modifier = Modifier.chipSource(seat.seat, seat.handBet), turn = view.active == seat.seat, winner = (net ?: 0) > 0,
         tags = { view.roles(seat.seat).forEach { FeltTag(it, gold = it == "庄") } },
         net = net, resultText = net?.let { handResultText(it) }, compact = compact,
     ) {

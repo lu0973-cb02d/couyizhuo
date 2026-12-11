@@ -572,7 +572,7 @@ private fun moveSummary(steps: List<FlightStep>): String =
     buildList {
         steps.forEach { s ->
             when (s) {
-                is FlightStep.Hops -> add(if (s.progresses.singleOrNull() == 0 && s.points.size == 1) "到起点" else "${s.points.size} 格")
+                is FlightStep.Hops -> add(if (s.progresses.singleOrNull() == 0 && s.points.size == 1) "到起飞点" else "${s.points.size} 格")
                 is FlightStep.Jump -> add("跳 4")
                 is FlightStep.Flight -> add("飞越")
                 is FlightStep.Return -> add("撞回 ${s.planes.size} 架")

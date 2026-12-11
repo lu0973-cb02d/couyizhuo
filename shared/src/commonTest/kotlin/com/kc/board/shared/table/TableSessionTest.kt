@@ -71,6 +71,25 @@ class TableSessionTest {
         assertFalse(restored.finished)
     }
 
+    @Test fun flyingGamesSaveOnTheClassicRouteAndOldSavesKeepTheirs() {
+        val session = TableSession(TableGame.LUDO, 2)
+        assertTrue(session.apply(TableAction.Roll(6)))
+        assertTrue(session.apply(TableAction.Fly(0)))
+        assertTrue(session.encode().startsWith("KB3|LUDO|2|"))
+        assertEquals(0, session.ludo!!.players[0].pieces[0].progress)
+        assertNull(session.ludo!!.rules.trackIndex(LudoColor.RED, 0))
+        val restored = assertNotNull(TableSession.decode(session.encode()))
+        assertEquals(session.ludo, restored.ludo)
+        // A game saved before the change replays on the route it was played on, and stays "KB2".
+        val old = assertNotNull(TableSession.decode("KB2|LUDO|2|0:d6|0:f0"))
+        assertTrue(old.legacyLudo)
+        assertFalse(old.ludo!!.rules.classicRoute)
+        assertEquals(0, old.ludo!!.rules.trackIndex(LudoColor.RED, old.ludo!!.players[0].pieces[0].progress))
+        assertEquals("KB2|LUDO|2|0:d6|0:f0", old.encode())
+        assertNull(TableSession.decode("KB3|GOMOKU|2"))
+        assertTrue(TableSession(TableGame.GOMOKU).encode().startsWith("KB2|"))
+    }
+
     @Test fun seedReplaysWholeFlyingGamesWithDeterministicDice() {
         var transitions = 0
         for (players in 2..4) for (seed in 0 until 8) {

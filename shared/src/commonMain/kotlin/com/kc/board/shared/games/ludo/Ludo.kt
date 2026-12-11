@@ -39,11 +39,16 @@ enum class LudoRejectReason {
  * Rules are explicit because regional flying-chess sets differ in their
  * treatment of safe squares, stacks, shortcuts and extra turns.
  *
- * Progress values in this engine are stable and serialisable:
- * - -1 is the airport
- * - 0..51 are the 52 outer-track squares
- * - 52..56 are the five colour-specific approach squares
+ * Progress values in this engine are stable and serialisable. With the classic route ([classicRoute], the default):
+ * - -1 is the airport (hangar)
+ * - 0 is the take-off point beside the hangar, off the loop: a six puts a plane here
+ * - 1..50 are outer-track squares, from the one after the take-off point to the colour's arrow square
+ *   lined up with its home lane
+ * - 51..55 are the five colour-specific approach squares
  * - [LudoPiece.FINISHED] is the centre finish sentinel
+ *
+ * The legacy route (games saved before 2.0.5) had no take-off point and went one square past the arrow square:
+ * 0..51 on the loop, 52..56 in the lane. It is kept only so those games replay as they were played.
  */
 data class LudoRules(
     val trackLength: Int = 52,
@@ -56,7 +61,8 @@ data class LudoRules(
         LudoColor.GREEN to 26,
         LudoColor.BLUE to 39
     ),
-    val safeTrackIndices: Set<Int> = setOf(0, 13, 26, 39),
+    /** Loop squares where nobody is captured. The classic route has none: a new plane waits on its take-off point, off the loop. */
+    val safeTrackIndices: Set<Int> = emptySet(),
     /** Both maps use distance from this colour's start; each colour rotates by a quarter turn. */
     val sameColourJumpSquares: Map<Int, Int> = (2 until trackLength - 5 step 4).associateWith { 4 },
     val shortcutLinks: Map<Int, Int> = if (trackLength > 34) mapOf(18 to 30) else emptyMap(),
@@ -70,13 +76,22 @@ data class LudoRules(
     val extraTurnOnFinish: Boolean = true,
     val threeSixPenalty: Boolean = true,
     /** Traditional play requires an exact roll to enter the centre. */
-    val bounceAtHome: Boolean = false
+    val bounceAtHome: Boolean = false,
+    /** Take off to a point beside the hangar and turn into the home lane at the colour's arrow square; see above. */
+    val classicRoute: Boolean = true,
 ) {
+    /** The first home-lane progress. */
+    val laneStart: Int
+        get() = if (classicRoute) trackLength - 1 else trackLength
+
     val finishProgress: Int
-        get() = trackLength + homeLaneLength - 1
+        get() = laneStart + homeLaneLength - 1
+
+    /** Whether [progress] is a square of the shared outer loop (not the airport, take-off point or home lane). */
+    fun onLoop(progress: Int): Boolean = progress in (if (classicRoute) 1 else 0) until laneStart
 
     fun trackIndex(color: LudoColor, progress: Int): Int? =
-        if (progress in 0 until trackLength) (startIndices.getValue(color) + progress) % trackLength else null
+        if (onLoop(progress)) (startIndices.getValue(color) + progress) % trackLength else null
 
     init {
         require(trackLength > 0) { "trackLength must be positive" }
@@ -100,6 +115,9 @@ data class LudoRules(
 
     companion object {
         fun standard(): LudoRules = LudoRules()
+
+        /** The route games saved before 2.0.5 were played on. */
+        fun legacy(): LudoRules = LudoRules(safeTrackIndices = setOf(0, 13, 26, 39), classicRoute = false)
     }
 }
 
@@ -373,7 +391,7 @@ class LudoEngine(
         fun jump(distance: Int): Boolean {
             val from = finalProgress
             val to = from + distance
-            if (to !in 0 until rules.trackLength || pathBlockedByEnemyStack(state, from, distance)) return false
+            if (!rules.onLoop(to) || pathBlockedByEnemyStack(state, from, distance)) return false
             events += LudoEvent.SameColourJump(state.currentPlayerIndex, rules.trackIndex(color, from)!!, rules.trackIndex(color, to)!!)
             land(to)
             return true
@@ -386,7 +404,7 @@ class LudoEngine(
             val other = updatedPlayers.indexOfFirst { it.player.color == opposite }
             if (other >= 0 && rules.homeLaneLength > 3) {
                 val player = updatedPlayers[other]
-                val crossing = rules.trackLength + 2
+                val crossing = rules.laneStart + 2
                 val planes = player.pieces.filter { it.progress == crossing }
                 if (planes.size >= 2 && rules.enemyStackBlocksPath) return false
                 if (planes.isNotEmpty()) {
@@ -404,7 +422,7 @@ class LudoEngine(
 
         events += LudoEvent.Moved(state.currentPlayerIndex, movingIndices, selected.progress, firstDestination)
         land(firstDestination)
-        if (selected.progress != LudoPiece.YARD && firstDestination in 0 until rules.trackLength) {
+        if (selected.progress != LudoPiece.YARD && rules.onLoop(firstDestination)) {
             val directFlight = rules.shortcutLinks[firstDestination]
             val jumpLength = rules.sameColourJumpSquares[firstDestination]
             if (directFlight != null) {
@@ -487,10 +505,10 @@ class LudoEngine(
         progress: Int,
         roll: Int
     ): Boolean {
-        if (!rules.enemyStackBlocksPath || progress !in 0 until rules.trackLength) return false
+        if (!rules.enemyStackBlocksPath || progress !in 0 until rules.laneStart) return false
         for (step in 1 until roll) {
             val steppedProgress = progress + step
-            if (steppedProgress !in 0 until rules.trackLength) break
+            if (!rules.onLoop(steppedProgress)) break
             val track = rules.trackIndex(state.currentPlayer.player.color, steppedProgress) ?: continue
             val blocked = state.players.withIndex().any { (index, player) ->
                 index != state.currentPlayerIndex && player.pieces.count { rules.trackIndex(player.player.color, it.progress) == track } >= 2

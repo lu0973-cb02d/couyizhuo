@@ -65,7 +65,9 @@ sealed interface TableAction {
  */
 class TableSession(
     val game: TableGame,
-    val playerCount: Int = if (game == TableGame.LUDO) 4 else 2
+    val playerCount: Int = if (game == TableGame.LUDO) 4 else 2,
+    /** A 飞行棋 game saved before 2.0.5 ("KB2"): it replays on the old route, see [LudoRules.classicRoute]. */
+    val legacyLudo: Boolean = false,
 ) {
     init {
         require(!game.isDeal)
@@ -78,7 +80,7 @@ class TableSession(
     val chess: ChessState? get() = chessGame?.state
     val chessRepetition: ChessRepetition? get() = chessGame?.repetition
 
-    private val ludoEngine = if (game == TableGame.LUDO) LudoEngine() else null
+    private val ludoEngine = if (game == TableGame.LUDO) LudoEngine(if (legacyLudo) LudoRules.legacy() else LudoRules.standard()) else null
     var ludo: LudoGameState? = ludoEngine?.newGame(
         LudoColor.entries.take(playerCount).map { color -> LudoPlayer(color.name, color) }
     )
@@ -200,7 +202,7 @@ class TableSession(
 
     private fun rewindTo(size: Int): Boolean {
         if (size < 0) return false
-        val restored = TableSession(game, playerCount)
+        val restored = TableSession(game, playerCount, legacyLudo)
         for (i in 0 until size) {
             val entry = journal[i]
             check(restored.apply(entry.action, entry.seat))
@@ -216,7 +218,8 @@ class TableSession(
     }
 
     fun encode(): String = buildString {
-        append("KB2|").append(game.name).append('|').append(playerCount)
+        // 飞行棋 on the classic route is "KB3" so an older app or server never replays it on the old route.
+        append(if (game == TableGame.LUDO && !legacyLudo) "KB3|" else "KB2|").append(game.name).append('|').append(playerCount)
         for (entry in journal) append('|').append(entry.seat).append(':').append(entry.action.encode())
     }
 
@@ -225,14 +228,16 @@ class TableSession(
         fun decode(encoded: String): TableSession? {
             if (encoded.length < 10) return null
             val fields = encoded.splitToSequence('|').iterator()
-            if (fields.next() != "KB2" || !fields.hasNext()) return null
+            val format = fields.next()
+            if (format != "KB2" && format != "KB3" || !fields.hasNext()) return null
             val name = fields.next()
             val game = TableGame.entries.firstOrNull { it.name == name && !it.isDeal } ?: return null
+            if (format == "KB3" && game != TableGame.LUDO) return null
             if (!fields.hasNext()) return null
             val symbol = fields.next().singleOrNull()?.takeIf { it in '2'..'4' } ?: return null
             val count = symbol - '0'
             if (if (game == TableGame.LUDO) count !in 2..4 else count != 2) return null
-            val result = TableSession(game, count)
+            val result = TableSession(game, count, legacyLudo = game == TableGame.LUDO && format == "KB2")
             for (entry in fields) {
                 if (entry.length !in 3..14 || entry[1] != ':' || entry[0] !in '0'..'3') return null
                 val action = TableAction.decode(entry.substring(2)) ?: return null

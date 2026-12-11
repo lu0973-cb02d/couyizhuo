@@ -45,11 +45,11 @@ class LudoRouteTest {
     }
 
     @Test fun twoDifferentTeamsDoNotMakeOneBlockade() {
-        // Both rivals can coexist on the safe square at global 13.
-        val s = state(0,3,plane(0,0,12),plane(1,0,0),plane(2,0,39))
+        // Yellow 1 and green 40 share global 14, which red passes on the way to 15.
+        val s = state(0,3,plane(0,0,12),plane(1,0,1),plane(2,0,40))
         assertTrue(0 in engine.legalMoves(s))
         assertEquals(15,move(s).piece(0,0)!!.progress)
-        val oneColour = state(0,3,plane(0,0,12),plane(1,0,0),plane(1,1,0))
+        val oneColour = state(0,3,plane(0,0,12),plane(1,0,1),plane(1,1,1))
         assertFalse(0 in engine.legalMoves(oneColour))
     }
 
@@ -62,7 +62,7 @@ class LudoRouteTest {
     }
 
     @Test fun flyoverCapturesAnIsolatedPlaneButCannotPassTwo() {
-        val crossing = engine.rules.trackLength + 2
+        val crossing = engine.rules.laneStart + 2
         val single = move(state(0,1,plane(0,0,17),plane(2,0,crossing)))
         assertEquals(34,single.piece(0,0)!!.progress)
         assertEquals(LudoPiece.YARD,single.piece(2,0)!!.progress)
@@ -100,15 +100,52 @@ class LudoRouteTest {
 
     @Test fun homeApproachHasFivePlayableSquaresAndAnExactCentralFinish() {
         val rules = engine.rules
-        assertEquals(57,rules.finishProgress)
-        for (progress in 52..56) {
+        assertEquals(56,rules.finishProgress)
+        for (progress in 51..55) {
             assertNull(rules.trackIndex(LudoColor.RED,progress))
             val s = move(state(0,1,plane(0,0,progress-1)))
             assertEquals(progress,s.piece(0,0)!!.progress)
         }
-        assertEquals(LudoPiece.FINISHED,move(state(0,1,plane(0,0,56))).piece(0,0)!!.progress)
+        assertEquals(LudoPiece.FINISHED,move(state(0,1,plane(0,0,55))).piece(0,0)!!.progress)
         val bounce = LudoEngine(rules.copy(bounceAtHome = true))
-        val bounced = assertIs<LudoMoveResult.Accepted>(bounce.move(state(0,3,plane(0,0,56)).copy(rules=bounce.rules),0)).state
-        assertEquals(55,bounced.piece(0,0)!!.progress)
+        val bounced = assertIs<LudoMoveResult.Accepted>(bounce.move(state(0,3,plane(0,0,55)).copy(rules=bounce.rules),0)).state
+        assertEquals(54,bounced.piece(0,0)!!.progress)
+    }
+
+    @Test fun aSixParksOnTheTakeOffPointAndTheNextRollEntersTheLoop() {
+        for (seat in 0..3) {
+            val color = colors[seat]
+            val parked = move(state(seat,6))
+            assertEquals(0,parked.piece(seat,0)!!.progress)
+            assertNull(engine.rules.trackIndex(color,0))
+            val entered = move(state(seat,1,plane(seat,0,0)))
+            assertEquals(1,entered.piece(seat,0)!!.progress)
+            assertEquals((engine.rules.startIndices.getValue(color) + 1) % 52,engine.rules.trackIndex(color,1))
+        }
+        // A plane waiting on its take-off point cannot be captured: nothing on the loop maps to it.
+        val s = move(state(3,2,plane(3,0,11),plane(0,0,0)))
+        assertEquals(0,engine.rules.trackIndex(LudoColor.BLUE,s.piece(3,0)!!.progress))
+        assertEquals(0,s.piece(0,0)!!.progress)
+    }
+
+    @Test fun theArrowSquareTurnsStraightIntoTheHomeLane() {
+        val rules = engine.rules
+        for (color in colors) {
+            // Progress 50 is the colour's own (jump-into) square lined up with its lane, one square before its start square.
+            assertEquals((rules.startIndices.getValue(color) + 50) % 52,rules.trackIndex(color,50))
+            assertNull(rules.trackIndex(color,rules.laneStart))
+        }
+        assertEquals(4,rules.sameColourJumpSquares[46])
+        assertEquals(51,move(state(0,1,plane(0,0,50))).piece(0,0)!!.progress)
+        // Squares 51 and 0 of red's loop (global 51 and 0) are never visited by red.
+        assertTrue((1..50).none { rules.trackIndex(LudoColor.RED,it) == 51 || rules.trackIndex(LudoColor.RED,it) == 0 })
+    }
+
+    @Test fun theLegacyRouteStillReplaysOldGames() {
+        val legacy = LudoEngine(LudoRules.legacy())
+        assertEquals(57,legacy.rules.finishProgress)
+        val start = legacy.newGame(colors.map { LudoPlayer(it.name,it) }).copy(phase = LudoTurnPhase.NEED_MOVE, lastRoll = 6)
+        val entered = assertIs<LudoMoveResult.Accepted>(legacy.move(start,0)).state
+        assertEquals(0,legacy.rules.trackIndex(LudoColor.RED,entered.piece(0,0)!!.progress))
     }
 }

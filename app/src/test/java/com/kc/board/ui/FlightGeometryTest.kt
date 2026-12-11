@@ -50,6 +50,23 @@ class FlightGeometryTest {
         }
     }
 
+    @Test fun planesWaitOnTheTakeOffPointAndTurnStraightFromTheArrowSquareIntoTheLane() {
+        for (c in 0..3) {
+            val takeOff = progressPoint(rules, c, 0, 0)
+            assertTrue("take-off of $c", g.contains(g.takeOff(c), takeOff))
+            assertTrue("first step of $c", (progressPoint(rules, c, 1, 0) - takeOff).getDistance() < 1.2f)
+            val arrow = progressPoint(rules, c, rules.laneStart - 1, 0)
+            val lane = progressPoint(rules, c, rules.laneStart, 0)
+            assertEquals(c, colourOf((13 * c + rules.laneStart - 1) % 52))
+            // Same row or column, one square apart: no overshoot past the arrow and no cutting back.
+            assertTrue("lane turn of $c", abs(arrow.x - lane.x) < 1e-3f || abs(arrow.y - lane.y) < 1e-3f)
+            assertEquals(1.5f, (lane - arrow).getDistance(), 1e-3f)
+        }
+        // Old saved games still draw their entry on the loop.
+        val legacy = LudoRules.legacy()
+        assertEquals(flightRoute[0], progressPoint(legacy, 0, 0, 0))
+    }
+
     @Test fun shortcutsRunStraightFromOwnColourCornerToOwnColourCornerOverTheOppositeThirdLaneSquare() {
         for ((from, to) in rules.shortcutLinks) for (c in 0..3) {
             val a = (13 * c + from) % 52; val b = (13 * c + to) % 52

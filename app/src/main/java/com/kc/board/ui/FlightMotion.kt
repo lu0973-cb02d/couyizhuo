@@ -45,10 +45,12 @@ internal fun piecePoint(rules: LudoRules, color: Int, piece: LudoPiece): Offset 
 internal fun progressPoint(rules: LudoRules, color: Int, progress: Int, id: Int): Offset =
     when {
         progress < 0 -> hangarSlot(color, id)
-        progress < rules.trackLength ->
+        // The classic route's progress 0 is the take-off point beside the hangar, off the loop.
+        progress == 0 && rules.classicRoute -> FlightGeometry.shapeCentre(FlightGeometry.takeOff(color))
+        progress < rules.laneStart ->
             flightRoute[(rules.startIndices.getValue(LudoColor.entries[color]) + progress) % rules.trackLength]
         progress >= rules.finishProgress -> finishSlot(color, id)
-        else -> homeLane(color, (progress - rules.trackLength).coerceIn(0, 4))
+        else -> homeLane(color, (progress - rules.laneStart).coerceIn(0, 4))
     }
 
 /** Direction a plane faces at a progress value (unit vector), pointing along its route. */

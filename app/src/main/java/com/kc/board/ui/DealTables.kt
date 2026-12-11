@@ -19,6 +19,8 @@ import com.kc.board.net.RoomState
 import com.kc.board.shared.deal.DealGames
 import com.kc.board.shared.deal.DealSession
 import com.kc.board.shared.deal.DealText
+import com.kc.board.shared.deal.ComputerLineup
+import com.kc.board.shared.deal.ComputerSeat
 import com.kc.board.shared.deal.blackjack.*
 import com.kc.board.shared.deal.holdem.HoldemView
 import com.kc.board.shared.deal.holdem.HoldemViewCodec
@@ -33,15 +35,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-/** Local deal-game choices: seats (you are seat 0, the rest are computers), computer level, table rules. */
+/** Local deal-game choices: seats (you are seat 0, the rest are computers), who plays each computer seat, table rules. */
 internal data class DealSetup(
     val seats: Int, val difficulty: Int, val rules: String,
-    /** Kept beside the encoded setup (older saves stay readable): the AI model and how many computer seats it takes. */
-    val brain: com.kc.board.online.AiBrain = com.kc.board.online.AiBrain.BUILT_IN,
-    val aiSeats: Int = 1,
+    /** Who plays each computer seat, seat 1 first. Kept beside the encoded setup, so older saves stay readable. */
+    val lineup: List<ComputerSeat> = emptyList(),
 ) {
-    /** Seats the AI model plays; the other computer seats stay with the built-in computer. */
-    val modelSeats: Set<Int> get() = if (brain.builtIn) emptySet() else (1 until seats).take(aiSeats.coerceAtLeast(1)).toSet()
+    /** Who plays table seat [seat] (1 and up). */
+    fun computer(seat: Int): ComputerSeat = lineup.getOrNull(seat - 1) ?: ComputerSeat(difficulty)
+    val computers: List<ComputerSeat> get() = (1 until seats).map(::computer)
+    /** Seats an AI model plays; the other computer seats stay with the built-in computer. */
+    val modelSeats: Set<Int> get() = (1 until seats).filter { computer(it).usesModel }.toSet()
     fun encode(): String = DealText.Writer().int(seats).int(difficulty).text(rules).toString()
 
     companion object {
@@ -57,19 +61,23 @@ internal fun dealKey(game: TableGame) = "deal.1.${game.name}"
 private fun setupKey(game: TableGame) = "deal.setup.${game.name}"
 private fun dealScoreKey(game: TableGame, seats: Int) = "score.${game.name}.ai.$seats"
 
-internal fun SharedPreferences.dealSetup(game: TableGame): DealSetup =
-    (DealSetup.decode(game, getString(setupKey(game), null)) ?: DealSetup.defaults(game))
-        .copy(brain = brain(game), aiSeats = aiSeats(game))
+private fun lineupKey(game: TableGame) = "lineup.${game.name}"
+
+internal fun SharedPreferences.dealSetup(game: TableGame): DealSetup {
+    val base = DealSetup.decode(game, getString(setupKey(game), null)) ?: DealSetup.defaults(game)
+    // Before seats were chosen one by one, one model took the first "aiSeats" computer seats.
+    val saved = ComputerLineup.decode(getString(lineupKey(game), null))
+        ?: brain(game).let { ComputerLineup.legacy(base.seats - 1, base.difficulty, it.id, it.name, aiSeats(game)) }
+    return base.copy(lineup = ComputerLineup.fit(saved, base.seats - 1))
+}
 
 internal fun SharedPreferences.beginDeal(game: TableGame, setup: DealSetup) {
     edit().putString(setupKey(game), setup.encode()).remove(dealKey(game))
-        .putString("brain.${game.name}", setup.brain.id).putString("brainName.${game.name}", setup.brain.name)
-        .putInt("aiSeats.${game.name}", setup.aiSeats).apply()
+        .putString(lineupKey(game), ComputerLineup.encode(setup.computers)).apply()
 }
 
 private val tableRandom by lazy { SecureRandom().asKotlinRandom() }
 
-private fun dealNames(game: TableGame, seats: Int, me: String) = listOf(me) + (1 until seats).map { computerName(it - 1) }
 
 /** A local sitting against computer seats. The full table is saved after every change. */
 @Composable
@@ -94,9 +102,7 @@ internal fun LocalDealTable(
         return
     }
     val me = readPlayerName(LocalContext.current).ifBlank { "你" }
-    val names = remember(me, setup.seats) {
-        dealNames(game, setup.seats, me).mapIndexed { i, n -> if (i in setup.modelSeats) "AI · ${setup.brain.name}" + if (setup.modelSeats.size > 1) " $i" else "" else n }
-    }
+    val names = remember(me, setup) { listOf(me) + ComputerLineup.names(setup.computers) { computerName(it) } }
     val aiVoice = rememberAiVoice()
     var revision by remember(table) { mutableIntStateOf(table.revision) }
     val scoreKey = dealScoreKey(game, setup.seats)
@@ -129,19 +135,20 @@ internal fun LocalDealTable(
         val seat = table.waiting().filter { it != 0 }.minOrNull() ?: return@LaunchedEffect
         val before = table.revision
         // The think time is the player's chosen 人机速度 and does not depend on the motion switch, which only governs animation.
-        if (seat in setup.modelSeats) {
-            val asked = aiVoice.askMove(setup.brain, game, table.view(seat), names[seat])
+        val player = setup.computer(seat)
+        if (player.usesModel) {
+            val asked = aiVoice.askMove(com.kc.board.online.AiBrain(player.modelId, player.modelName), game, table.view(seat), names[seat])
             if (table.revision != before) return@LaunchedEffect
             if (asked != null && table.act(seat, asked)) { commit(); return@LaunchedEffect }
             if (asked != null) aiVoice.fallback("AI 的选择现在不能执行")
         }
-        val move = table.computerMove(seat, setup.difficulty, tableRandom) ?: return@LaunchedEffect
+        val move = table.computerMove(seat, player.level, tableRandom) ?: return@LaunchedEffect
         delay(ComputerPace.of(prefs.getString(ComputerPace.PREF_KEY, null)).delayFor(game, move, tableRandom))
         if (table.revision != before) return@LaunchedEffect
         if (table.act(seat, move)) commit()
     }
     val view = remember(table, revision) { decodeView(game, table.view(0)) } ?: return
-    val mode = if (setup.modelSeats.isNotEmpty()) "人机 · AI ${setup.brain.name}" else "人机 · ${listOf("入门", "标准", "进阶")[setup.difficulty]}"
+    val mode = ComputerLineup.summary(setup.computers)
     val computers = (1 until setup.seats).toSet()
     fun play(move: String) { message = ""; if (table.act(0, move)) commit() else message = "这一步现在不能走" }
     // Between hands it is a plain button; mid-hand it moves to the menu and says the hand is given up.
@@ -329,16 +336,15 @@ internal fun BlackjackRulesEditor(rules: BlackjackRules, room: Boolean, onChange
 @Composable
 internal fun DealSetupDialog(game: TableGame, current: DealSetup, replaces: Boolean, onDismiss: () -> Unit, onStart: (DealSetup) -> Unit) {
     var seats by rememberSaveable { mutableIntStateOf(current.seats) }
-    var difficulty by rememberSaveable { mutableIntStateOf(current.difficulty) }
     var rules by rememberSaveable { mutableStateOf(current.rules) }
-    var brain by remember { mutableStateOf(current.brain) }
-    var aiSeats by rememberSaveable { mutableIntStateOf(current.aiSeats) }
+    // Long enough for the largest table, so going down to fewer seats and back keeps each seat's choice.
+    var lineup by remember { mutableStateOf(ComputerLineup.fit(current.computers, game.seatRange.last - 1)) }
     var readingRules by rememberSaveable { mutableStateOf(false) }
     StudioSheet(
         title = if (readingRules) "${game.title}规则" else "开一桌 ${game.title}",
         onDismiss = { if (readingRules) readingRules = false else onDismiss() },
         confirm = if (readingRules) "返回开局" else "开局",
-        onConfirm = { if (readingRules) readingRules = false else onStart(DealSetup(seats, difficulty, rules, brain, aiSeats.coerceIn(1, (seats - 1).coerceAtLeast(1)))) },
+        onConfirm = { if (readingRules) readingRules = false else onStart(lineup.take(seats - 1).let { DealSetup(seats, it.firstOrNull()?.level ?: current.difficulty, rules, it) }) },
         cancel = if (readingRules) null else "取消",
         onRules = if (readingRules) null else ({ readingRules = true }),
         spacing = 4.dp,
@@ -351,19 +357,7 @@ internal fun DealSetupDialog(game: TableGame, current: DealSetup, replaces: Bool
                     ActionChoices(range.map { if (it == 1) "单人" else "$it 座" }, range.indexOf(seats), minChoiceWidth = 46.dp) { seats = range[it] }
                 }
                 Text(if (seats == 1) "你一个人对庄家。" else "你坐 1 号位，其余 ${seats - 1} 个座位由电脑玩家坐。", fontSize = 12.sp, color = KBoardColors.mutedInk)
-                // The level row keeps its place when playing alone, so choosing 单人 never resizes the sheet.
-                SteadyHeight(seats > 1, {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        OpponentChoice(game, brain, difficulty, { brain = it }, { difficulty = it }, title = "电脑玩家", otherSeats = seats > 2)
-                        // Reserved whether or not a model is chosen, so picking one never resizes the sheet.
-                        SteadyHeight(!brain.builtIn && seats > 2, {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                RuleLabel("AI 坐几个电脑座位（其余由内置电脑坐）")
-                                ActionChoices(listOf("1 个", "全部 ${seats - 1} 个"), if (aiSeats > 1) 1 else 0) { aiSeats = if (it == 0) 1 else seats - 1 }
-                            }
-                        }, {})
-                    }
-                }, {})
+                if (seats > 1) ComputerSeatsChoice(game, lineup.take(seats - 1)) { changed -> lineup = changed + lineup.drop(changed.size) }
                 DealRulesEditor(game, rules, room = false) { rules = it }
                 if (replaces) Text("开始后会替换本机正在进行的这桌${game.title}（计分器记录保留）。", color = KBoardColors.error, fontSize = 13.sp)
             }

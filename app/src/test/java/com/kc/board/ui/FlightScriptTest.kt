@@ -12,13 +12,13 @@ class FlightScriptTest {
     private fun session(vararg actions: Pair<Int, TableAction>, players: Int = 2) =
         TableSession(TableGame.LUDO, players).also { s -> actions.forEach { (seat, a) -> check(s.apply(a, seat)) { "rejected $a" } } }
 
-    @Test fun takeOffIsOneHopToTheStartSquare() {
+    @Test fun takeOffIsOneHopToTheTakeOffPoint() {
         val s = session(0 to TableAction.Roll(6))
         val before = s.ludo!!
         val (steps, after) = previewScript(before, 0)!!
         val hop = steps.single() as FlightStep.Hops
         assertEquals(listOf(0), hop.progresses)
-        assertEquals(flightRoute[0], hop.points.single())
+        assertEquals(FlightGeometry.shapeCentre(FlightGeometry.takeOff(0)), hop.points.single())
         assertEquals(0, after.players[0].pieces[0].progress)
     }
 

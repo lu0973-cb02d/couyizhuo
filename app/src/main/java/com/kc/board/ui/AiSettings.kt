@@ -2,6 +2,12 @@ package com.kc.board.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import com.kc.board.shared.deal.ComputerLineup
+import com.kc.board.shared.deal.ComputerSeat
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -91,6 +97,72 @@ internal fun OpponentChoice(
             chosen != null -> "模型出错时由内置电脑（${LEVELS[difficulty]}）代走一步；想换水平先点上面的难度再点模型"
             brains.isEmpty() -> "想让大模型当对手，可在 设置 › AI 对手 添加"
             else -> "也可以点 AI 模型，让大模型当对手"
+        },
+        color = p.mutedInk, fontSize = 12.sp, lineHeight = 17.sp,
+    )
+}
+
+/**
+ * Who plays each computer seat of a local card table. The top row sets every seat at once; below it each seat
+ * has its own menu. A seat keeps its level when a model is picked for it: the built-in computer plays at that
+ * level whenever the model cannot answer.
+ */
+@Composable
+internal fun ComputerSeatsChoice(game: TableGame, seats: List<ComputerSeat>, onChange: (List<ComputerSeat>) -> Unit) {
+    val p = KBoardColors
+    val supported = game in AiOpponents.supported
+    val (brains, ready) = if (supported) rememberAiBrainList() else emptyList<AiBrain>() to true
+    // A remembered model that is gone (deleted, or no longer offered) goes back to the built-in computer.
+    LaunchedEffect(brains, ready, seats) {
+        if (ready) ComputerLineup.available(seats, brains.map { it.id }.toSet()).let { if (it != seats) onChange(it) }
+    }
+    val labels = LEVELS + brains.map { "AI · ${it.name}" }
+    fun choose(option: Int, seat: ComputerSeat): ComputerSeat =
+        if (option < LEVELS.size) ComputerSeat(option) else brains[option - LEVELS.size].let { ComputerSeat(seat.level, it.id, it.name) }
+    fun optionOf(seat: ComputerSeat): Int =
+        if (seat.usesModel) brains.indexOfFirst { it.id == seat.modelId }.let { if (it < 0) seat.level else it + LEVELS.size } else seat.level
+    FieldTitle(if (seats.size > 1) "电脑玩家 · 全部设为" else "电脑玩家")
+    val common = seats.map(::optionOf).distinct().singleOrNull() ?: -1
+    GridChoices(labels, common) { option -> onChange(seats.map { choose(option, it) }) }
+    if (seats.size > 1) {
+        RuleLabel("逐个座位")
+        val shape = RoundedCornerShape(10.dp)
+        seats.forEachIndexed { i, seat ->
+            var open by remember { mutableStateOf(false) }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("${i + 2} 号位", Modifier.width(60.dp), color = p.mutedInk, fontSize = 14.sp)
+                Box(Modifier.weight(1f)) {
+                    Box(
+                        Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(shape).background(p.panel)
+                            .border(1.dp, p.divider, shape)
+                            .clickable(role = Role.DropdownList, onClickLabel = "选择${i + 2}号位的电脑") { open = true }
+                            .padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(seat.label, Modifier.weight(1f), color = p.ink, fontSize = 14.sp, maxLines = 1)
+                            Text("▾", color = p.mutedInk, fontSize = 14.sp)
+                        }
+                    }
+                    DropdownMenu(open, onDismissRequest = { open = false }) {
+                        labels.forEachIndexed { option, label ->
+                            DropdownMenuItem(
+                                text = { Text(label, fontWeight = if (option == optionOf(seat)) androidx.compose.ui.text.font.FontWeight.Bold else null) },
+                                onClick = { open = false; onChange(seats.toMutableList().also { it[i] = choose(option, seat) }) },
+                                trailingIcon = if (option == optionOf(seat)) ({ TableIconImage(TableIcon.CHECK, p.amber, Modifier.size(18.dp)) }) else null,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Text(
+        when {
+            !supported -> "${game.title}暂不支持 AI 模型，每个座位可以单独选难度"
+            seats.any { it.usesModel } -> "模型出错时，由内置电脑按该座位原先的难度代走一步"
+            brains.isEmpty() -> "想让大模型坐电脑座位，可在 设置 › AI 对手 添加"
+            else -> "每个座位可以单独选难度或 AI 模型"
         },
         color = p.mutedInk, fontSize = 12.sp, lineHeight = 17.sp,
     )

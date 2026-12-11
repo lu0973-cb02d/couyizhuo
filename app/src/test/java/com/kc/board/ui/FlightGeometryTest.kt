@@ -67,6 +67,21 @@ class FlightGeometryTest {
         assertEquals(flightRoute[0], progressPoint(legacy, 0, 0, 0))
     }
 
+    @Test fun eachViewerSeesTheirOwnHangarBottomLeftAndTheirLaneRisingFromTheBottomEdge() {
+        val bottomLeft = g.hangarRect(3)
+        for (c in 0..3) {
+            val turns = g.viewTurns(c)
+            assertEquals("hangar of $c", bottomLeft, g.hangarRect((c + turns) % 4))
+            val near = g.rotate(homeLane(c, 0), turns); val far = g.rotate(homeLane(c, 4), turns)
+            assertEquals(CENTER, near.x, 1e-3f); assertEquals(CENTER, far.x, 1e-3f)
+            assertTrue("lane of $c runs up", near.y > far.y && near.y > CENTER)
+            // Turning back undoes the view, so taps land on the right square.
+            val p = Offset(3.3f, 12.1f)
+            val back = g.rotate(g.rotate(p, turns), 4 - turns)
+            assertEquals(p.x, back.x, 1e-4f); assertEquals(p.y, back.y, 1e-4f)
+        }
+    }
+
     @Test fun shortcutsRunStraightFromOwnColourCornerToOwnColourCornerOverTheOppositeThirdLaneSquare() {
         for ((from, to) in rules.shortcutLinks) for (c in 0..3) {
             val a = (13 * c + from) % 52; val b = (13 * c + to) % 52

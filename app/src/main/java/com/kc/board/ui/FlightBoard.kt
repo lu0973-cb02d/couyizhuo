@@ -119,7 +119,11 @@ internal fun FlightBoard(
     motion: FlightMotion,
     onTapPlane: (Int) -> Unit,
     onTapDestination: () -> Unit,
+    /** The colour of whoever looks at the board: it is drawn turned so that colour's hangar is bottom left. */
+    viewColor: Int = 0,
 ) {
+    val turns = FlightGeometry.viewTurns(viewColor)
+    val spin = turns * 90f
     val animate = LocalMotion.current
     var committedRevision by remember(motion) { mutableIntStateOf(-1) }
     var committed by remember(motion) { mutableStateOf<LudoGameState?>(null) }
@@ -172,11 +176,12 @@ internal fun FlightBoard(
     }
     BoardFrame(1f, description, game = TableGame.LUDO) {
         Canvas(
-            Modifier.fillMaxSize().pointerInput(placed, legal, enabled, settled, ghostAt, state.currentPlayerIndex) {
+            Modifier.fillMaxSize().pointerInput(placed, legal, enabled, settled, ghostAt, state.currentPlayerIndex, turns) {
                 detectTapGestures { tap ->
                     if (!enabled || !settled) return@detectTapGestures
                     val u = FlightGeometry.unit(size.width.toFloat())
-                    val local = FlightGeometry.fromPx(tap, u)
+                    // Back from the viewer's side to board points.
+                    val local = FlightGeometry.rotate(FlightGeometry.fromPx(tap, u), 4 - turns)
                     // Never smaller than a 40dp touch target, however small the board is drawn.
                     val reach = maxOf(.85f, 20.dp.toPx() / u)
                     if (ghostAt != null && (ghostAt - local).getDistance() < reach * .82f) { tapDestination(); return@detectTapGestures }
@@ -188,12 +193,13 @@ internal fun FlightBoard(
             }
         ) {
             val u = FlightGeometry.unit(size.width)
-            fun pt(p: Offset) = FlightGeometry.toPx(p, u)
+            // Board points are turned to the viewer's side; text stays upright because only points are turned.
+            fun pt(p: Offset) = FlightGeometry.toPx(FlightGeometry.rotate(p, turns), u)
             val plane = planePath(u)
 
             drawRect(Brush.radialGradient(listOf(Color(0xFFFBF3DF), Color(0xFFEBDDBD)), center = Offset(size.width * .5f, size.height * .45f), radius = size.width * .75f))
             // The field inside the loop is a shade lighter.
-            drawRoundRect(Color(0xFFFCF7EC), pt(Offset(2f, 2f)), Size(13f * u, 13f * u), CornerRadius(.3f * u))
+            drawRoundRect(Color(0xFFFCF7EC), FlightGeometry.toPx(Offset(2f, 2f), u), Size(13f * u, 13f * u), CornerRadius(.3f * u))
             fun shape(points: List<Offset>) = Path().apply {
                 points.forEachIndexed { k, p -> pt(p).let { if (k == 0) moveTo(it.x, it.y) else lineTo(it.x, it.y) } }
                 close()
@@ -222,8 +228,9 @@ internal fun FlightBoard(
 
             // Hangars and take-off points
             for (c in 0..3) {
-                val room = FlightGeometry.hangarRect(c)
-                val top = pt(room.topLeft)
+                // A hangar turned by [turns] is the hangar of the colour that many quarters on.
+                val room = FlightGeometry.hangarRect((c + turns) % 4)
+                val top = FlightGeometry.toPx(room.topLeft, u)
                 val extent = Size(room.width * u, room.height * u)
                 val active = c in activeColors
                 val turn = c == turnColor && active
@@ -240,7 +247,7 @@ internal fun FlightBoard(
                 drawPath(shape(launch), ivory)
                 drawPath(shape(launch), ink, style = Stroke(.05f * u, pathEffect = PathEffect.dashPathEffect(floatArrayOf(.1f * u, .08f * u))))
                 val at = pt(FlightGeometry.shapeCentre(launch))
-                translate(at.x, at.y) { rotate(headingDegrees(flightRoute[13 * c] - FlightGeometry.shapeCentre(launch)), Offset.Zero) { scale(.62f, .62f, Offset.Zero) { drawPath(plane, ink.copy(alpha = .8f)) } } }
+                translate(at.x, at.y) { rotate(spin + headingDegrees(flightRoute[13 * c + 1] - FlightGeometry.shapeCentre(launch)), Offset.Zero) { scale(.62f, .62f, Offset.Zero) { drawPath(plane, ink.copy(alpha = .8f)) } } }
             }
 
             // Track: the colours repeat every four squares; a faint shape keeps them apart without colour.
@@ -253,13 +260,13 @@ internal fun FlightBoard(
                 drawCircle(ivory, spot, center)
                 when {
                     // A colour's first square carries its arrow; its shortcut square a small plane.
-                    i % 13 == 0 -> rotate(headingDegrees(flightRoute[(i + 1) % 52] - flightRoute[i]), center) {
+                    i % 13 == 0 -> rotate(spin + headingDegrees(flightRoute[(i + 1) % 52] - flightRoute[i]), center) {
                         drawPath(Path().apply {
                             moveTo(center.x, center.y - .24f * u); lineTo(center.x + .18f * u, center.y + .12f * u)
                             lineTo(center.x, center.y + .04f * u); lineTo(center.x - .18f * u, center.y + .12f * u); close()
                         }, flightInk[i / 13])
                     }
-                    (i + 52 - 18) % 13 == 0 -> translate(center.x, center.y) { rotate(headingDegrees(flightRoute[(i + 12) % 52] - flightRoute[i]), Offset.Zero) { scale(.5f, .5f, Offset.Zero) { drawPath(plane, flightInk[c]) } } }
+                    (i + 52 - 18) % 13 == 0 -> translate(center.x, center.y) { rotate(spin + headingDegrees(flightRoute[(i + 12) % 52] - flightRoute[i]), Offset.Zero) { scale(.5f, .5f, Offset.Zero) { drawPath(plane, flightInk[c]) } } }
                     else -> drawSymbol(c, center, u)
                 }
             }
@@ -333,7 +340,7 @@ internal fun FlightBoard(
                 val moving = motion.overrides[p.key]
                 if (p.hidden && moving == null) continue
                 val at = pt(moving ?: p.at)
-                val heading = motion.headings[p.key] ?: p.heading
+                val heading = spin + (motion.headings[p.key] ?: p.heading)
                 val finished = shown.players[p.key.seat].pieces[p.key.piece].progress >= shown.rules.finishProgress && moving == null
                 val isTurn = p.key.seat == state.currentPlayerIndex && settled
                 val movable = enabled && isTurn && p.key.piece in legal

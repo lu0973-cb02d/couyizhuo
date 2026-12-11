@@ -379,6 +379,8 @@ internal fun PlayTableView(
                         liveLudo!!, session.revision, session.resignedSeats, legal, chosen, active, flightMotion,
                         onTapPlane = tapPlane,
                         onTapDestination = { chosen?.let(::fly) },
+                        // Seen from my own seat; 同桌 and watching face the first seat.
+                        viewColor = liveLudo.players.getOrNull(mySeat ?: 0)?.player?.color?.ordinal ?: 0,
                     )
                 else -> Unit
             }

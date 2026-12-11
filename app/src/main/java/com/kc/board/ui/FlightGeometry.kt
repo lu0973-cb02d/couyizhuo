@@ -73,6 +73,12 @@ internal object FlightGeometry {
     const val HANGAR = 3.5f
     private const val HANGAR_NEAR = (4f - HANGAR) / 2
 
+    /**
+     * Clockwise quarter turns that bring [color]'s corner to the bottom left, so each player sees the board from
+     * their own side: their hangar bottom left, their home lane running up from the bottom edge.
+     */
+    fun viewTurns(color: Int): Int = ((3 - color) % 4 + 4) % 4
+
     fun hangarRect(color: Int): Rect {
         val a = rotate(Offset(HANGAR_NEAR, HANGAR_NEAR), color)
         val b = rotate(Offset(HANGAR_NEAR + HANGAR, HANGAR_NEAR + HANGAR), color)
